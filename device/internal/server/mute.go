@@ -21,12 +21,15 @@ type muteController struct {
 	// onMuteChange: that one is the controller-notification hook wired by
 	// cmd, this one is internal.
 	persist func()
+
+	latch latchFollower // the Dot 3's hardware mute (latch.go)
 }
 
 func newMuteController(ledGetter func() led.Controller, onMuteChange func(muted bool)) *muteController {
 	return &muteController{
 		ledCtrl:      ledGetter,
 		onMuteChange: onMuteChange,
+		latch:        latchFollower{read: internalLed.LatchMuted},
 	}
 }
 
@@ -51,9 +54,32 @@ func (m *muteController) Toggle() {
 	m.mu.Lock()
 	m.muted = !m.muted
 	muted := m.muted
+	m.mu.Unlock()
+
+	m.changed(muted)
+	m.reconcilePrivacySoon()
+}
+
+// setMuted moves to a given state, and does nothing if already there. The
+// Dot 3's latch (latch.go) says what the state is, not that it changed.
+func (m *muteController) setMuted(muted bool) {
+	m.mu.Lock()
+	if m.muted == muted {
+		m.mu.Unlock()
+		return
+	}
+	m.muted = muted
+	m.mu.Unlock()
+
+	m.changed(muted)
+}
+
+// changed applies, persists and reports a new mute state.
+func (m *muteController) changed(muted bool) {
 	// Copy under the lock — SetOnMuteChange writes this field under mu from
 	// the main goroutine, and button events can fire before that wiring
 	// completes (SubscribeToButton starts the evdev goroutines first).
+	m.mu.Lock()
 	cb := m.onMuteChange
 	persist := m.persist
 	m.mu.Unlock()
@@ -70,7 +96,6 @@ func (m *muteController) Toggle() {
 	if cb != nil {
 		cb(muted)
 	}
-	m.reconcilePrivacySoon()
 }
 
 // setAdcMute writes the board's microphone mutes (pkg/board MicMutes), every

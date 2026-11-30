@@ -158,6 +158,8 @@ func NewServer(buttonController buttons.Controller, microphone mic.Microphone, s
 		}
 		// Amazon's privacy driver boots unmuted whatever we restored.
 		server.mute.reconcilePrivacySoon()
+		// The Dot 3's latch: ours follows it from here on.
+		server.mute.startLatch()
 	}()
 
 	return server
@@ -244,8 +246,14 @@ func (s *Server) SetVolumeChangeCallback(cb func(level int)) {
 	s.volume.SetOnVolumeChange(cb)
 }
 
-// MuteToggle toggles mic mute state — called by button handler.
+// MuteToggle toggles mic mute state — called by button handler. On a board
+// whose mute is a hardware latch (the Dot 3) the press has already flipped
+// the latch, so this only looks at it (latch.go).
 func (s *Server) MuteToggle() {
+	if internalLed.PrivacyLatch() {
+		s.mute.latchPressed()
+		return
+	}
 	s.mute.Toggle()
 }
 

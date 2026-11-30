@@ -64,3 +64,50 @@ func EnterPrivacy() error {
 	}
 	return nil
 }
+
+// The Echo Dot 3rd gen's mute is a different driver, gpio-privacy, and a
+// hardware latch: the button flips a circuit that cuts the microphones and
+// lights the button's LED, and the driver reports it in `state`. Software can
+// set it (write 1 to `enable`) and never clear it. Its key events on the
+// gpio-privacy input device do not track presses one for one, so counting
+// them, as on biscuit, leaves our mute opposite the latch after one press
+// (a red button over a "not muted" device, or a red ring over a "muted" one
+// with the latch open, the mics dead either way). The state file is the
+// truth. Same driver and path in echo-dot-assist's donut port
+// (devices/donut/board.c), which reads it the same way.
+const latchPath = "/sys/devices/platform/gpio-privacy"
+
+var (
+	latchOnce sync.Once
+	latchDir  string
+)
+
+func latchRoot() string {
+	latchOnce.Do(func() {
+		if _, err := os.Stat(filepath.Join(latchPath, "state")); err == nil {
+			latchDir = latchPath
+		}
+	})
+	return latchDir
+}
+
+// PrivacyLatch reports whether the mute is gpio-privacy's hardware latch.
+func PrivacyLatch() bool { return latchRoot() != "" }
+
+// LatchMuted is the latch's state: true while the microphones are cut.
+func LatchMuted() (bool, error) {
+	b, err := os.ReadFile(filepath.Join(latchRoot(), "state"))
+	if err != nil {
+		return false, fmt.Errorf("privacy latch: read state: %w", err)
+	}
+	return strings.TrimSpace(string(b)) == "1", nil
+}
+
+// EnterLatch sets the latch, cutting the microphones. There is no inverse:
+// only the button opens it.
+func EnterLatch() error {
+	if err := os.WriteFile(filepath.Join(latchRoot(), "enable"), []byte("1"), 0644); err != nil {
+		return fmt.Errorf("privacy latch: write enable: %w", err)
+	}
+	return nil
+}

@@ -63,6 +63,17 @@ func InitMuteButtonLED() error {
 // does nothing: the button that unmuted us has already taken the driver out,
 // and nothing else can.
 func SetMuteButtonLED(on bool) error {
+	// The Dot 3's latch lights its own LED; on sets the latch, as on the
+	// privacy driver, and off is the button's alone.
+	if PrivacyLatch() {
+		if !on {
+			return nil
+		}
+		if muted, err := LatchMuted(); err == nil && muted {
+			return nil
+		}
+		return EnterLatch()
+	}
 	if PrivacyDriver() {
 		if !on {
 			return nil
