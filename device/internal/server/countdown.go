@@ -24,7 +24,7 @@ import (
 //     running.
 //   - It sits below every turn animation (listening, thinking, a reply, the
 //     ringing alarm) and above idle. It shows while muted, with the mute
-//     marked by red LEDs at 3 and 9 o'clock and their neighbours dark. The
+//     marked by red at 3 and 9 o'clock (withMuteMarkers). The
 //     identify pulse, the volume arc, a flash and the link rings all beat it.
 //
 // The controller picks which timer to show and sends what is left of it; the
@@ -116,21 +116,40 @@ func countdownFrame(remaining, total time.Duration, n, start, shimmer int, color
 
 // withMuteMarkers marks the mute on a countdown frame as Voice PE does: red
 // at 3 and 9 o'clock, the LED either side of each dark. On a ring whose LEDs
-// sit between the hours (the Dot 3) the marker is the LED just clockwise.
+// sit between the hours (the Dot 3) no LED is at 3 or 9, and the nearest one
+// reads as 3:30 and 9:30; there the mark is the PAIR of LEDs straddling the
+// hour, centred on it, and nothing is darkened, which would leave only four
+// LEDs of countdown.
 func withMuteMarkers(frame []led.Led, led0 float64) []led.Led {
 	n := len(frame)
 	if n == 0 {
 		return frame
 	}
 	out := append([]led.Led(nil), frame...)
+	red := func(p int) { out[p] = led.Led{ID: p, R: muteRed.R, G: muteRed.G, B: muteRed.B} }
 	for _, angle := range []float64{90, 270} {
-		m := ringIndexFor(angle, led0, n)
-		for _, p := range []int{(m + n - 1) % n, (m + 1) % n} {
-			out[p] = led.Led{ID: p}
+		marks := muteMarkLEDs(angle, led0, n)
+		if len(marks) == 1 {
+			m := marks[0]
+			out[(m+n-1)%n] = led.Led{ID: (m + n - 1) % n}
+			out[(m+1)%n] = led.Led{ID: (m + 1) % n}
 		}
-		out[m] = led.Led{ID: m, R: muteRed.R, G: muteRed.G, B: muteRed.B}
+		for _, p := range marks {
+			red(p)
+		}
 	}
 	return out
+}
+
+// muteMarkLEDs are the LEDs that mark angleDeg: the one on it, or the two
+// either side when the nearest is more than a quarter step away.
+func muteMarkLEDs(angleDeg, led0 float64, n int) []int {
+	pos := (angleDeg - led0) / (360 / float64(n))
+	if off := pos - math.Floor(pos); off > 0.25 && off < 0.75 {
+		lo := ((int(math.Floor(pos)) % n) + n) % n
+		return []int{lo, (lo + 1) % n}
+	}
+	return []int{ringIndexFor(angleDeg, led0, n)}
 }
 
 // countdownStart is the board's 12 o'clock LED.

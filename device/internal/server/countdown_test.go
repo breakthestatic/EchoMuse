@@ -11,15 +11,18 @@ import (
 )
 
 // The boards' ring layouts (pkg/board): LED 0 at 240 degrees on biscuit and
-// radar, on the hours; at 195 on the Dot 3, between them.
+// radar, on the hours; at 195 on the Dot 3, between them. mute is the red
+// LEDs for 3 and for 9 o'clock; dark, whether their neighbours go dark.
 var countdownBoards = []struct {
 	name  string
 	led0  float64
 	start int // the 12 o'clock LED
-	mute  [2]int
+	mute  [2][]int
+	dark  bool
+	left  int // countdown LEDs a full ring keeps beside the marks
 }{
-	{"biscuit/radar", 240, 4, [2]int{7, 1}},
-	{"donut", 195, 6, [2]int{9, 3}},
+	{"biscuit/radar", 240, 4, [2][]int{{7}, {1}}, true, 6},
+	{"donut", 195, 6, [2][]int{{8, 9}, {2, 3}}, false, 8},
 }
 
 var amber = [][3]uint8{{200, 100, 0}}
@@ -180,23 +183,34 @@ func TestCountdownFrameDegenerateInputs(t *testing.T) {
 }
 
 // Muted, Voice PE marks the mute on the countdown: red at 3 and 9 o'clock,
-// the LEDs either side dark.
+// the LEDs either side dark. Where no LED sits on the hour the mark is the
+// pair straddling it, centred on the hour.
 func TestMuteMarkersAtThreeAndNine(t *testing.T) {
 	for _, b := range countdownBoards {
 		f := withMuteMarkers(countdownFrame(time.Minute, time.Minute, 12, b.start, 0, [][3]uint8{{0, 200, 0}}), b.led0)
-		for _, m := range b.mute {
-			if !isRed(f[m]) {
-				t.Errorf("%s: marker LED %d is %+v, want mute red", b.name, m, f[m])
+		for h, marks := range b.mute {
+			hour := []float64{90, 270}[h]
+			sum := 0.0
+			for _, m := range marks {
+				if !isRed(f[m]) {
+					t.Errorf("%s: marker LED %d is %+v, want mute red", b.name, m, f[m])
+				}
+				a := ledAngle(m, b.led0)
+				if a-hour > 180 {
+					a -= 360
+				}
+				sum += a
 			}
-			for _, n := range []int{(m + 11) % 12, (m + 1) % 12} {
-				if lit(f[n]) {
-					t.Errorf("%s: LED %d beside the marker is lit", b.name, n)
+			if centre := sum / float64(len(marks)); centre != hour {
+				t.Errorf("%s: the mark for %v degrees is centred on %v", b.name, hour, centre)
+			}
+			if b.dark {
+				for _, n := range []int{(marks[0] + 11) % 12, (marks[0] + 1) % 12} {
+					if lit(f[n]) {
+						t.Errorf("%s: LED %d beside the marker is lit", b.name, n)
+					}
 				}
 			}
-		}
-		a, c := ledAngle(b.mute[0], b.led0), ledAngle(b.mute[1], b.led0)
-		if a < 90 || a >= 120 || c < 270 || c >= 300 {
-			t.Errorf("%s: markers at %v and %v degrees, want 3 and 9 o'clock or just clockwise", b.name, a, c)
 		}
 		lights := 0
 		for _, l := range f {
@@ -204,8 +218,8 @@ func TestMuteMarkersAtThreeAndNine(t *testing.T) {
 				lights++
 			}
 		}
-		if lights != 6 {
-			t.Errorf("%s: %d countdown LEDs left beside the markers, want 6", b.name, lights)
+		if lights != b.left {
+			t.Errorf("%s: %d countdown LEDs left beside the markers, want %d", b.name, lights, b.left)
 		}
 	}
 }
