@@ -789,15 +789,8 @@ class EchoMuseSatellite(SatelliteServerProtocol):
                 # WEAK reference to a bare task, and an unretrieved exception
                 # on one is invisible until GC. Both make a ring that never
                 # happens indistinguishable from an event that never arrived.
-                task = asyncio.create_task(
-                    self._owning_server.on_timer_event(
-                        event_type=int(msg.event_type),
-                        timer_id=msg.timer_id,
-                        name=msg.name,
-                        total_seconds=int(msg.total_seconds),
-                        seconds_left=int(msg.seconds_left),
-                    )
-                )
+                task = asyncio.create_task(self._owning_server.on_timer_event(
+                    em_timers.TimerEvent.from_pb(msg)))
                 self._timer_tasks.add(task)
                 task.add_done_callback(self._timer_tasks.discard)
                 task.add_done_callback(self._log_timer_task_error)
@@ -2209,6 +2202,7 @@ class DeviceESPhomeServer:
         # callable() each; None when no device is connected.
         self._ring_alarm = None
         self._stop_alarm = None
+        self._timer_changed = None  # em_timer_ring.show, per device
         # Injected by device_connected() — async callable() that runs one
         # voice turn nobody spoke a wake word for, for HA's announce-then-
         # listen. In em_controller for _standalone_play's reason: it drives the
@@ -2242,17 +2236,10 @@ class DeviceESPhomeServer:
         """Update stored volume (0.0–1.0) from a device volume_state report."""
         self.volume = max(0.0, min(1.0, volume))
 
-    async def on_timer_event(
-        self,
-        event_type: int,
-        timer_id: str = "",
-        name: str = "",
-        total_seconds: int = 0,
-        seconds_left: int = 0,
-    ) -> None:
+    async def on_timer_event(self, event: em_timers.TimerEvent) -> None:
         """
-        Fold one HA timer event into the registry and start/stop the ring.
-
+        Fold one HA timer event into the registry, start/stop the ring, and
+        hand the ring's countdown (em_timer_ring) what is now left to show.
         STARTED/UPDATED/CANCELLED only move the local state; a FINISHED that
         begins a ring calls the injected orchestrator. A CANCELLED can still
         end a ring — the registry handles it, and an HA that behaves that way
@@ -2260,18 +2247,11 @@ class DeviceESPhomeServer:
         HA discards a timer when it finishes, so stopping one by voice is
         decided on the controller (em_timers.DismissListen).
         """
-        transition = self._timers.apply(event_type, timer_id)
-        ev_name = {
-            em_timers.TIMER_STARTED:   "started",
-            em_timers.TIMER_UPDATED:   "updated",
-            em_timers.TIMER_CANCELLED: "cancelled",
-            em_timers.TIMER_FINISHED:  "finished",
-        }.get(event_type, str(event_type))
-        log.info(
-            f"[esphome.{self.device_id[-8:]}] timer {ev_name} "
-            f"id={timer_id!r} name={name!r} left={seconds_left}s "
-            f"→ ring={transition} (active={self._timers.active_count()})"
-        )
+        transition = self._timers.apply_event(event)
+        log.info(f"[esphome.{self.device_id[-8:]}] "
+                 + event.describe(transition, self._timers.active_count()))
+        if self._timer_changed is not None:
+            await self._timer_changed(self._timers.countdown())
         if transition == em_timers.RING_START and self._ring_alarm is not None:
             await self._ring_alarm()
         elif transition == em_timers.RING_STOP and self._stop_alarm is not None:
@@ -2804,6 +2784,7 @@ async def device_connected(
     send_volume_set=None,
     ring_alarm=None,
     stop_alarm=None,
+    timer_changed=None,
     start_conversation=None,
     set_wake_word=None,
     wake_word_enabled: bool = True,
@@ -2855,8 +2836,8 @@ async def device_connected(
         server = await _register_device_server(device_id, row["label"])
     server._standalone_play = standalone_play
     server._send_volume_set = send_volume_set
-    server._ring_alarm = ring_alarm
-    server._stop_alarm = stop_alarm
+    server._ring_alarm, server._stop_alarm = ring_alarm, stop_alarm
+    server._timer_changed = timer_changed
     server._start_conversation = start_conversation
     server._set_wake_word = set_wake_word
     server.wake_word_enabled = bool(wake_word_enabled)
@@ -2883,11 +2864,11 @@ async def device_disconnected(device_id: str) -> None:
         return
     server._send_volume_set = None
     # The device is gone — a ring cannot reach it and its Device state is torn
-    # down, so drop any live timers rather than firing the orchestrator against
-    # a disconnected device. em_controller stops the ring task on its own side.
+    # down, so drop finished timers rather than firing the orchestrator against
+    # a disconnected device (running ones stay, for the ring's countdown on
+    # reconnect). em_controller stops the ring task on its own side.
     server._timers.clear()
-    server._ring_alarm = None
-    server._stop_alarm = None
+    server._ring_alarm = server._stop_alarm = server._timer_changed = None
     server._start_conversation = None
     server._set_wake_word = None
     await server.stop()

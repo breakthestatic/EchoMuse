@@ -131,6 +131,7 @@ type ControlClient struct {
 	configAppliedCallback ConfigAppliedCallback
 	playCueCallback       func(string)
 	identifyCallback      StateCallback
+	ledTimerCallback      LEDAnimCallback
 	sendspinTokenCallback func() map[string]any
 	volumeSetCallback     VolumeSetCallback
 	beamLockCallback      BeamLockCallback
@@ -202,6 +203,7 @@ func (c *ControlClient) OnRefused(cb StateCallback)               { c.refusedCal
 func (c *ControlClient) OnConfigApplied(cb ConfigAppliedCallback) { c.configAppliedCallback = cb }
 func (c *ControlClient) OnPlayCue(cb func(string))                { c.playCueCallback = cb }
 func (c *ControlClient) OnIdentify(cb StateCallback)              { c.identifyCallback = cb }
+func (c *ControlClient) OnLEDTimer(cb LEDAnimCallback)            { c.ledTimerCallback = cb }
 func (c *ControlClient) OnVolumeSet(cb VolumeSetCallback)         { c.volumeSetCallback = cb }
 func (c *ControlClient) OnBeamLock(cb BeamLockCallback)           { c.beamLockCallback = cb }
 func (c *ControlClient) OnSpeakerFlush(cb StateCallback)          { c.speakerFlushCallback = cb }
@@ -1031,6 +1033,14 @@ func (c *ControlClient) connect(ctx context.Context, server *discovery.ServerInf
 				c.playCueCallback(cueMsg.Cue)
 			}
 
+		case "led_timer":
+			// A running timer's countdown on the ring (led_timer), or its
+			// end. The whole message is forwarded; the server package owns
+			// the schema (server.CountdownSpec).
+			if c.ledTimerCallback != nil {
+				c.ledTimerCallback(raw)
+			}
+
 		case "identify":
 			// "Which Echo is this?" from the dashboard: the device takes the
 			// whole ring for a fixed time of its own (identify_ring). No payload
@@ -1362,6 +1372,13 @@ func capabilities() []string {
 	// dashboard shows the control disabled. The mute button's own LED is a
 	// separate GPIO and keeps showing mute.
 	//
+	// "led_timer": this firmware shows a running voice-assistant timer on the
+	// ring from the led_timer message, as Home Assistant Voice PE does: an arc
+	// from 12 o'clock that shrinks as the time runs out, below every turn
+	// animation and above idle, and on the mute ring with the mute marked.
+	// The device counts down on its own clock. No fallback on a firmware
+	// without it: the controller sends nothing and the ring stays as it was.
+	//
 	// "sendspin": this firmware can be a Sendspin player (internal/sendspin),
 	// switched by sendspinEnabled. Whether it is running, and paired, is the
 	// sendspin status, for the aec_hw_ref reason.
@@ -1369,7 +1386,7 @@ func capabilities() []string {
 		"oww_shadow", "oww_trigger", "button_hold", "audio_mix",
 		"aec_hw_ref", "oww_local_only", "output_chain", "wake_cue", "volume_cue", "remote_volume_arc",
 		"response_level", "wake_mic", "pairing",
-		"wake_word_off", "sendspin", "identify_ring", "ble_connect"}
+		"wake_word_off", "sendspin", "identify_ring", "led_timer", "ble_connect"}
 	if MicUnavailable() == "" {
 		caps = append(caps, "mic")
 	}

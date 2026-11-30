@@ -21,6 +21,14 @@ type muteController struct {
 	// onMuteChange: that one is the controller-notification hook wired by
 	// cmd, this one is internal.
 	persist func()
+
+	// frame, when set, is the ring to show while muted (the server's
+	// mutedFrame: a running timer countdown with the mute marked on it, else
+	// the red ring), and idle the ring to show on unmute (the countdown, or
+	// nil for dark). Unset, as in tests that build the controller alone, the
+	// ring is red and then dark, as it always was.
+	frame func() []led.Led
+	idle  func() []led.Led
 }
 
 func newMuteController(ledGetter func() led.Controller, onMuteChange func(muted bool)) *muteController {
@@ -135,9 +143,9 @@ func (m *muteController) showMuteLEDs() {
 	if lc == nil {
 		return
 	}
-	leds := make([]led.Led, numLEDs)
-	for i := 0; i < numLEDs; i++ {
-		leds[i] = led.Led{ID: i, R: 180, G: 0, B: 0} // red ring
+	leds := redRing()
+	if m.frame != nil {
+		leds = m.frame()
 	}
 	if err := lc.SetLEDs(leds...); err != nil {
 		log.Printf("Mute LED set failed: %v", err)
@@ -148,6 +156,14 @@ func (m *muteController) clearLEDs() {
 	lc := m.ledCtrl()
 	if lc == nil {
 		return
+	}
+	if m.idle != nil {
+		if leds := m.idle(); leds != nil {
+			if err := lc.SetLEDs(leds...); err != nil {
+				log.Printf("Unmute LED set failed: %v", err)
+			}
+			return
+		}
 	}
 	clearLeds(lc)
 }

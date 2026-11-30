@@ -62,6 +62,9 @@ type volumeController struct {
 	// back to the listening/thinking/playing animation instead of going
 	// dark. The muted → red-ring case stays here either way.
 	onDisplayExpire func()
+	// mutedFrame, when set, is the ring the arc hands back to while muted
+	// (the server's mutedFrame); unset, the red ring.
+	mutedFrame func() []led.Led
 }
 
 // DisplayActive reports whether the volume arc is currently on the ring.
@@ -343,10 +346,11 @@ func (vc *volumeController) showLEDs(level int) {
 		expire := vc.onDisplayExpire
 		vc.mu.Unlock()
 		if vc.isMuted != nil && vc.isMuted() {
-			// Restore mute indicator — red ring
-			leds := make([]led.Led, numLEDs)
-			for i := 0; i < numLEDs; i++ {
-				leds[i] = led.Led{ID: i, R: 180, G: 0, B: 0}
+			// Restore the mute indicator: the red ring, or a running
+			// countdown with the mute marked on it.
+			leds := redRing()
+			if vc.mutedFrame != nil {
+				leds = vc.mutedFrame()
 			}
 			lc.SetLEDs(leds...)
 		} else if expire != nil {

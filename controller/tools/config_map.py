@@ -13,7 +13,7 @@ failing:
 - Default: em_db.DEFAULT_DEVICE_CONFIG
 - Type: em_config_types.KINDS
 - Echo: a field of device/internal/config ConfigMessage, or read by em_scenes
-  (which compiles it into listeningAnim)
+  (which compiles it into listeningAnim, or a message of its own: VIA_MESSAGE)
 - Controller: modules holding the key as a string literal in code, not prose,
   leaving out the modules that only define keys
 - Dashboard: named in static/dashboard.jsx
@@ -35,6 +35,9 @@ DASHBOARD = CONTROLLER / "static" / "dashboard.jsx"
 
 # Modules that declare keys rather than act on them.
 DEFINITIONS = {"em_db", "em_config_sections", "em_config_types"}
+# Keys the Echo gets through a message of their own, compiled by em_scenes,
+# rather than in ConfigMessage or listeningAnim.
+VIA_MESSAGE = {"ledTimerColor": "led_timer"}
 
 sys.path.insert(0, str(CONTROLLER))
 
@@ -96,6 +99,8 @@ def render() -> str:
     for key in keys():
         if key in on_device:
             echo = "yes"
+        elif key in VIA_MESSAGE:
+            echo = f"via `{VIA_MESSAGE[key]}`"
         elif key in scenes:
             echo = "via `listeningAnim`"
         else:

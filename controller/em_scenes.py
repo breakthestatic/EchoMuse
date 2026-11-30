@@ -12,6 +12,8 @@ Config keys (global or per-device, pushed live like any other config):
   ledScene        — "standard" | "airy" | "malevolent" | "pride" | "custom"
   ledListenColor  — "#RRGGBB", custom scene only
   ledThinkColor   — "#RRGGBB", custom scene only
+  ledTimerColor   — "#RRGGBB" for a running timer's countdown, any scene;
+                    "" (the default) takes the scene's own (timer_colors)
 
 resolve(config) returns everything em_controller's LED helpers need:
   listening   — ready-to-send list of 12 {id,r,g,b} dicts
@@ -293,6 +295,39 @@ def resolve(config: dict) -> dict:
             "ttlSec": 1,
         },
     }
+
+
+# A running timer's countdown (em_timer_ring), per scene, when ledTimerColor
+# is not set. Voice PE draws it in its ring colour; here each scene's listening
+# colour would make a partial ring read as listening, and Voice PE's default
+# blue is close to the volume arc's cyan, so the standard scene takes a warm
+# white. The others keep their own character. Each stays clear of the colours
+# that already mean something: red (mute), orange (link), cyan (volume) and
+# the alarm's amber.
+TIMER_COLORS = {
+    "standard":   (200, 170, 120),
+    "airy":       (80, 150, 200),
+    "malevolent": (110, 0, 45),
+}
+
+
+def timer_colors(config: dict) -> list:
+    """
+    The countdown's palette for a device config: ledTimerColor when it is a
+    colour, else (unset, or not a colour) the scene's. Pride's is its rainbow, one colour per LED, so
+    the arc shrinks through it; custom's is its listening colour. Unknown
+    scenes fall back to standard, as resolve() does.
+    """
+    config = config or {}
+    own = _hex_to_rgb(config.get("ledTimerColor"), None)
+    if own is not None:
+        return [list(own)]
+    name = config.get("ledScene", "standard")
+    if name == "pride":
+        return [list(c) for c in _RAINBOW]
+    if name == "custom":
+        return [list(_hex_to_rgb(config.get("ledListenColor"), (0, 180, 0)))]
+    return [list(TIMER_COLORS.get(name, TIMER_COLORS["standard"]))]
 
 
 def announcement_ring(*, capable: bool, turn_running: bool, alarm_ringing: bool) -> bool:

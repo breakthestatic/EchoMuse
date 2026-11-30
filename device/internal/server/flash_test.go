@@ -31,6 +31,7 @@ func testServer(ring *recordingRing) *Server {
 	s := &Server{ledController: ring}
 	s.volume = newVolumeController(s.gatedLED)
 	s.mute = newMuteController(s.gatedLED, nil)
+	s.wireRingHooks()
 	return s
 }
 

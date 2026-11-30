@@ -19,6 +19,9 @@ imports it without pulling in aiohttp/openwakeword:
   * DismissListen decides whether someone spoke after a wake word heard
     while a timer rings, which is what stops it by voice.
 
+The registry also keeps each running timer's figures, so the ring can show
+the one with least time left counting down (countdown(), em_timer_ring).
+
 The alert audio is the bundled Home Assistant Voice PE sound
 (ALARM_SOUND_FILE), decoded by em_controller — it is already 48kHz mono, the
 format the device speaker plane expects, so the alert needs no firmware
@@ -35,6 +38,9 @@ cleared and the ring stops; a safety cap bounds a ring nobody ever answers.
 from __future__ import annotations
 
 import os
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional
 
 # ── ESPHome VoiceAssistantTimerEvent values ─────────────────────────────────
 # Mirrors the api_pb2.VoiceAssistantTimerEvent enum. Reproduced as plain ints
@@ -87,6 +93,48 @@ TIMER_ANIM = {
 }
 
 
+@dataclass(frozen=True)
+class TimerEvent:
+    """One VoiceAssistantTimerEventResponse, as plain values."""
+    event_type: int
+    timer_id: str = ""
+    name: str = ""
+    total_seconds: int = 0
+    seconds_left: int = 0
+    # False while the timer is paused. Voice PE shows only active timers.
+    is_active: bool = True
+
+    @classmethod
+    def from_pb(cls, msg) -> "TimerEvent":
+        return cls(int(msg.event_type), msg.timer_id, msg.name,
+                   int(msg.total_seconds), int(msg.seconds_left),
+                   bool(msg.is_active))
+
+    def describe(self, transition: str, active: int) -> str:
+        """The log line for this event (em_esphome.on_timer_event)."""
+        kind = _EVENT_NAMES.get(self.event_type, str(self.event_type))
+        paused = "" if self.is_active else " paused"
+        return (f"timer {kind}{paused} id={self.timer_id!r} name={self.name!r} "
+                f"left={self.seconds_left}s → ring={transition} (active={active})")
+
+
+_EVENT_NAMES = {
+    TIMER_STARTED:   "started",
+    TIMER_UPDATED:   "updated",
+    TIMER_CANCELLED: "cancelled",
+    TIMER_FINISHED:  "finished",
+}
+
+
+@dataclass
+class _Timer:
+    state: str                 # "running" | "finished"
+    total_s: float = 0.0
+    left_s: float = 0.0        # at `at`
+    active: bool = True
+    at: float = 0.0            # time.monotonic() of the event
+
+
 class TimerRegistry:
     """
     Per-device timer state, driven by VoiceAssistantTimerEventResponse events.
@@ -94,18 +142,21 @@ class TimerRegistry:
     Not thread-safe; drive it from a single asyncio task (the satellite's
     message handler). A timer is keyed by HA's timer_id and is either
     "running" or "finished"; the registry is "ringing" while any finished
-    timer has not been dismissed.
+    timer has not been dismissed. A running timer also keeps what HA last said
+    about its time, for the ring's countdown (countdown()).
     """
 
-    def __init__(self) -> None:
-        # timer_id -> "running" | "finished"
-        self._timers: dict[str, str] = {}
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._timers: dict[str, _Timer] = {}
+        self._clock = clock
 
     @property
     def ringing(self) -> bool:
-        return any(state == "finished" for state in self._timers.values())
+        return any(t.state == "finished" for t in self._timers.values())
 
-    def apply(self, event_type: int, timer_id: str = "") -> str:
+    def apply(self, event_type: int, timer_id: str = "", *,
+              total_seconds: int = 0, seconds_left: int = 0,
+              is_active: bool = True) -> str:
         """
         Fold one event into the registry.
 
@@ -116,14 +167,16 @@ class TimerRegistry:
         was = self.ringing
 
         if event_type == TIMER_FINISHED:
-            self._timers[timer_id] = "finished"
+            self._timers[timer_id] = _Timer("finished")
         elif event_type == TIMER_CANCELLED:
             # A CANCELLED for a still-running timer must NOT affect the ring,
             # and a CANCELLED for a finished one is exactly how a spoken "stop"
             # dismisses it — pop covers both.
             self._timers.pop(timer_id, None)
         elif event_type in (TIMER_STARTED, TIMER_UPDATED):
-            self._timers[timer_id] = "running"
+            self._timers[timer_id] = _Timer(
+                "running", float(max(0, total_seconds)),
+                float(max(0, seconds_left)), bool(is_active), self._clock())
         # Unknown event types are ignored (degrade to old behaviour).
 
         now = self.ringing
@@ -133,17 +186,49 @@ class TimerRegistry:
             return RING_STOP
         return RING_NONE
 
+    def apply_event(self, event: TimerEvent) -> str:
+        return self.apply(event.event_type, event.timer_id,
+                          total_seconds=event.total_seconds,
+                          seconds_left=event.seconds_left,
+                          is_active=event.is_active)
+
     def clear(self) -> bool:
         """
-        Drop all timers (local dismissal). Returns whether it was ringing —
-        so a caller can tell "I stopped an alarm" from "nothing was ringing".
+        Dismiss every finished timer (local dismissal, the ring's safety cap,
+        the Echo going away). Returns whether it was ringing — so a caller can
+        tell "I stopped an alarm" from "nothing was ringing".
+
+        Timers still counting down are kept: dismissing one alarm must not
+        take another timer's countdown off the ring, and HA will still send
+        their FINISHED. One that HA cancels while it cannot reach us simply
+        runs out (countdown() drops a timer past its end).
         """
         was = self.ringing
-        self._timers.clear()
+        self._timers = {k: t for k, t in self._timers.items()
+                        if t.state == "running"}
         return was
 
     def active_count(self) -> int:
         return len(self._timers)
+
+    def countdown(self) -> Optional[tuple[float, float]]:
+        """
+        (seconds left, total seconds) of the timer the ring should show, or
+        None. Voice PE's rule (fetch_first_active_timer): the running, not
+        paused, timer with the least time left. A paused timer, or one past
+        its end, is not shown.
+        """
+        now = self._clock()
+        best = None
+        for t in self._timers.values():
+            if t.state != "running" or not t.active or t.total_s <= 0:
+                continue
+            left = t.left_s - (now - t.at)
+            if left <= 0:
+                continue
+            if best is None or left < best[0]:
+                best = (left, max(t.total_s, left))
+        return best
 
 
 # ── Stopping a ringing timer by voice ───────────────────────────────────────

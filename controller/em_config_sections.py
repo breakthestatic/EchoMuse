@@ -49,7 +49,7 @@ SECTIONS: dict[str, dict] = {
     "ring": {
         "label": "Ring",
         "keys": [
-            "ledScene", "ledListenColor", "ledThinkColor",
+            "ledScene", "ledListenColor", "ledThinkColor", "ledTimerColor",
             "remoteVolumeArc",
             "meterAttack", "meterDecay", "meterFloor",
             "meterGamma", "meterRef", "meterCurve",

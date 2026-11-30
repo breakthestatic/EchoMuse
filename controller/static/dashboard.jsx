@@ -2524,6 +2524,7 @@ function Detail({ device, token, onClose, onApprove, isAdmin, globalConfig, onDe
                 wakeCueCapable={!device.connected || !!device.wakeCueCapable}
                 volumeCueCapable={!device.connected || !!device.volumeCueCapable}
                 remoteVolumeArcCapable={!device.connected || !!device.remoteVolumeArcCapable}
+                ledTimerCapable={!device.connected || !!device.ledTimerCapable}
                 responseLevelCapable={!device.connected || !!device.responseLevelCapable}
                 stockSoundCapable={device.connected && !!device.stockSoundCapable}
                 wakeMicCapable={!device.connected || !!device.wakeMicCapable}
@@ -9702,7 +9703,7 @@ const CONFIG_SECTIONS = {
   "playback": ["eqBands", "eqLoudness", "duckDb", "responseLevel", "limiterEnabled", "limiterThreshold", "limiterRelease", "bassGuardEnabled", "bassGuardDb", "streamReply", "volumeButtonSound"],
   "wakeword": ["owwModel", "owwThreshold", "owwSpeexNs", "bargeInEnabled", "bargeInThreshold", "wakeArbitrationMs", "owwOnDevice", "wakeSound", "wakeSoundLevel", "wakeClipCapture", "wakeClipMinScore", "wakeClipKeep"],
   "microphones": ["adcMicpga", "adcDigitalGain", "micGainDb", "beamformingEnabled", "beamAngle", "wakeMic", "aecEnabled", "aecDelayMs", "aecTailMs", "aecRefSource", "nsAsr", "saveUtterances"],
-  "ring": ["ledScene", "ledListenColor", "ledThinkColor", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
+  "ring": ["ledScene", "ledListenColor", "ledThinkColor", "ledTimerColor", "remoteVolumeArc", "meterAttack", "meterDecay", "meterFloor", "meterGamma", "meterRef", "meterCurve"],
   "advanced": ["agcEnabled", "vadThreshold", "vadSpeechMs", "vadSilenceMs", "buttonSingleTapEvent", "buttonMultiTapMs", "consolePassword", "consoleTimeoutMin", "controllerEndpoints"],
   "bluetooth": ["bleProxyEnabled", "bleProxyConnections"],
   "sendspin": ["sendspinEnabled", "sendspinUnpaired"]
@@ -9870,6 +9871,7 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
                             emosFleet = true, wakeCueCapable = true,
                             volumeCueCapable = true,
                             remoteVolumeArcCapable = true,
+                            ledTimerCapable = true,
                             responseLevelCapable = true,
                             stockSoundCapable = false,
                             wakeMicCapable = true,
@@ -10420,7 +10422,7 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
       {/* 04 RING */}
       <Stage n="04" title="Ring"
         chips={<ScopeChip tone="controller">Controller</ScopeChip>}
-        desc="Colours for the LED ring during conversations — the solid listening ring and the thinking spinner. The red mute ring and cyan volume arc never change; red always means the mics are off."
+        desc="Colours for the LED ring during conversations — the solid listening ring and the thinking spinner — and for a running timer's countdown. The red mute ring and cyan volume arc never change; red always means the mics are off."
         scope={scopeEl('ring')} dim={secStyle('ring')}>
         <div className="em-grid2" style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 'var(--space-12)', alignItems: 'start' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', ...inputStyle }}>
@@ -10470,6 +10472,49 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
             </div>
           )}
         </div>
+        {(() => {
+          const scene = config.ledScene ?? 'standard';
+          const own = config.ledTimerColor || '';
+          const sceneSwatch = scene === 'pride'
+            ? (RING_SCENES.find(sc => sc.value === 'pride') || {}).swatches
+            : [scene === 'custom' ? (config.ledListenColor ?? '#00b400')
+                                  : (TIMER_SCENE_COLORS[scene] || TIMER_SCENE_COLORS.standard)];
+          const clash = own ? _timerColorClash(own) : null;
+          const off = disabled || !ledTimerCapable;
+          return (
+            <div style={{ marginTop: 'var(--space-7)', ...inputStyle }}>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--space-5)' }}>
+                <div style={{ flex: 1 }}>
+                  <Select label="Timer countdown"
+                    sub={ledTimerCapable
+                      ? 'a running timer shows as an arc that shrinks as the time runs out'
+                      : 'needs newer firmware on this Echo'}
+                    disabled={off}
+                    value={own ? 'own' : 'scene'}
+                    options={[
+                      { value: 'scene', label: 'Scene colour' },
+                      { value: 'own', label: 'My own colour' },
+                    ]}
+                    onChange={v => set('ledTimerColor', v === 'own' ? (sceneSwatch[0] || TIMER_SCENE_COLORS.standard) : '')}/>
+                </div>
+                {own
+                  ? <input type="color" value={own} disabled={off} aria-label="Timer countdown colour"
+                      onChange={e => set('ledTimerColor', e.target.value)}
+                      style={{ width: 36, height: 28, padding: 0, border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', background: 'none', cursor: 'pointer', marginBottom: 'var(--space-2)' }}/>
+                  : <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
+                      {sceneSwatch.map((c, i) => (
+                        <span key={i} style={{ width: 10, height: 10, borderRadius: 'var(--radius-xl)', background: c, border: '1px solid rgba(0,0,0,0.15)' }}/>
+                      ))}
+                    </div>}
+              </div>
+              {clash && (
+                <div role="status" style={{ fontFamily: mono, fontSize: 'var(--fs-xs)', color: 'var(--warn)', marginTop: 'var(--space-2)' }}>
+                  This is close to {clash}, so a countdown may be mistaken for it.
+                </div>
+              )}
+            </div>
+          );
+        })()}
         <div style={{ marginTop: 'var(--space-7)', ...inputStyle }}>
           <Toggle label="Remote volume arc"
             sub={remoteVolumeArcCapable ? 'shows the cyan level arc for non-zero Home Assistant and other remote volume changes' : 'needs newer firmware on this Echo'}
@@ -10611,6 +10656,43 @@ function DeviceConfigForm({ config, onChange, disabled, sections, onScopeChange,
       </Stage>
     </div>
   );
+}
+
+// A running timer's countdown on the ring (led_timer), drawn in the scene's
+// colour unless ledTimerColor is set. These mirror em_scenes.TIMER_COLORS
+// (tests/test_timer_ring.py); pride's is its rainbow, custom's its
+// listening colour.
+const TIMER_SCENE_COLORS = {
+  standard:   '#c8aa78',
+  airy:       '#5096c8',
+  malevolent: '#6e002d',
+};
+// The colours the ring already uses for something else, which a countdown
+// colour should not be mistaken for. Brightness does not change what a colour
+// reads as on the ring, so both sides are compared at full brightness.
+const RING_RESERVED_COLORS = [
+  { name: 'mute ring', rgb: [180, 0, 0] },
+  { name: 'no-controller pulse', rgb: [255, 40, 0] },
+  { name: 'volume arc', rgb: [0, 200, 200] },
+  { name: 'ringing timer', rgb: [255, 170, 0] },
+  { name: 'Identify pulse', rgb: [150, 70, 255] },
+];
+function _timerColorClash(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+  if (!m) return null;
+  const full = (rgb) => {
+    const top = Math.max(...rgb);
+    return top ? rgb.map(c => c * 255 / top) : rgb;
+  };
+  const c = full([parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)]);
+  if (Math.max(...c) === 0) return 'an unlit ring';
+  let near = null, best = 70;
+  for (const r of RING_RESERVED_COLORS) {
+    const f = full(r.rgb);
+    const d = Math.hypot(c[0] - f[0], c[1] - f[1], c[2] - f[2]);
+    if (d < best) { best = d; near = `the ${r.name}`; }
+  }
+  return near;
 }
 
 // BleProxyKey: one Echo's Bluetooth connection slots, and the encryption key

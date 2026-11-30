@@ -767,6 +767,11 @@ class Device:
         return "identify_ring" in (self.capabilities or [])
 
     @property
+    def led_timer_capable(self) -> bool:
+        """Whether firmware draws a running timer's countdown (led_timer)."""
+        return "led_timer" in (self.capabilities or [])
+
+    @property
     def volume_cue_capable(self) -> bool:
         """Whether physical volume changes can play an idle preview tone."""
         return "volume_cue" in (self.capabilities or [])

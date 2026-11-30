@@ -50,6 +50,7 @@ expiry.
 | 2 | **Mute ring** | Solid red `(180,0,0)` + button LED (gpio444, active-high) | Until unmuted; survives reboot + OTA | **Device-sovereign**, persisted to `/data/local/etc/echomuse/state.json` | `mute.go:132` |
 | 3 | **Link state** | Orange sine pulse (disconnected) / white slow pulse (pending approval) | Until link resolves | Device-local | `cmd/server.go:161,174` |
 | 4 | **Turn / media animation** | `solid` · `spin` · `rotate` · `pulse` · `meter` · `off`, scene-coloured | Until replaced or `ttlSec` expires (30s listening / 135s spinner / per-response for the meter) | Controller-specified, device-rendered | `animator.go:53` |
+| 4a | **Timer countdown** | Arc from 12 o'clock, N × left / total of 12 LEDs, the last dimmed by its fraction; a 10% dip steps one LED counterclockwise every 100ms (Voice PE's Timer Tick). `ledTimerColor`, else the scene's | Until the timer ends on the device's own clock, or `led_timer` clears it | Controller picks the timer and colour, device renders and counts down. Shows whenever no turn animation or lit `leds` frame holds the ring (`ringOwned`). Muted, it replaces the red ring with red marks at 3 and 9 o'clock, the LEDs beside them dark (`mutedFrame`) | `countdown.go` |
 | 5 | **Direction overlay** | Base ring colour brightened toward white at the beam angle | While listening ring is up | Device-local, requires `listeningLEDs` | `server.go:269` |
 | 6 | **Idle** | All off | — | — | — |
 
@@ -220,6 +221,7 @@ Mute is the reference implementation of principle 5, and its behaviour is
 | C4 | `led_anim` `off` | any unsuppressed | Ring black | [today] |
 | C5 | Any `led_anim` / `leds` | MUTED or VOL-DISPLAY | **Recorded into `baseLEDs`, not painted** | [today] |
 | C5a | `identify` | any, including MUTED, VOL-DISPLAY and link down | Violet pulse on the whole ring for 30s, then the hand-back above. Other paints during it are recorded, not painted | [today] |
+| C5b | `led_timer` | any | Starts, moves or clears the countdown (layer 4a). Painted at once when nothing above it holds the ring; a turn's `off`, its TTL expiring or a dark `leds` frame hands the ring back to it rather than to black, and so do the volume arc's expiry, identify's end and unmute | [today] |
 | C6 | Legacy `leds` frame | any unsuppressed | Atomically replaces any running animation (generation counter) | [today] |
 | C7 | No replacement within `ttlSec` | animation running | Dead-man clears the ring — protects against a controller that died mid-turn | [today] |
 

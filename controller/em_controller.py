@@ -57,6 +57,7 @@ Device WebSocket protocol:
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -107,6 +108,7 @@ import em_loglevel
 import em_leds
 import em_playback
 import em_alarm
+import em_timer_ring
 import em_link_gate
 import em_turn
 import em_wake_listen
@@ -565,6 +567,7 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
         device.limiter_release   = float(config.get(
             "limiterRelease", em_limiter.DEFAULT_RELEASE_MS))
         device.led_scene     = em_scenes.resolve(config)
+        device.led_scene["timer_colors"] = em_scenes.timer_colors(config)
         # #263: hand the device its current listening animation so a wake it
         # detected ITSELF can light the ring immediately, instead of waiting
         # for leds_listening to make the round trip (measured +522ms before
@@ -631,10 +634,6 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
             return not _d.cancel_event.is_set()
         async def _send_volume_set(level: int, _d=_device_ref) -> None:
             await _d.send_control({"type": "volume_set", "level": level})
-        async def _ring_alarm(_d=_device_ref) -> None:
-            await em_alarm.start_timer_alarm(_d)
-        async def _stop_alarm(_d=_device_ref) -> None:
-            await em_alarm.stop_timer_alarm(_d)
         async def _start_conversation(_d=_device_ref) -> None:
             # HA has finished asking; the answer is whatever is said next.
             # Same shape as the button turn — a deliberate act with no wake
@@ -730,12 +729,14 @@ async def handle_control(ws: WebSocketServerProtocol, secure: bool = False):
             SERVER_HOST,
             standalone_play=_standalone_play,
             send_volume_set=_send_volume_set,
-            ring_alarm=_ring_alarm,
-            stop_alarm=_stop_alarm,
+            ring_alarm=functools.partial(em_alarm.start_timer_alarm, device),
+            stop_alarm=functools.partial(em_alarm.stop_timer_alarm, device),
+            timer_changed=functools.partial(em_timer_ring.show, device),
             start_conversation=_start_conversation,
             set_wake_word=_set_wake_word,
             wake_word_enabled=device.wake_word_enabled,
         )
+        await em_timer_ring.refresh(device)  # a timer still counting down
         # #776: firmware that can honour the stored choice again (an upgrade)
         # may meet a Home Assistant still showing the temporary "on". Without
         # the capability the listen_state handler decides, once the Echo has

@@ -64,6 +64,12 @@ type Server struct {
 	identify   identifyState
 	identifyMu sync.Mutex
 
+	// countdown is a running timer's countdown, below every turn animation
+	// and above idle (countdown.go). ringOwned is true while a turn
+	// animation or a lit controller frame holds the ring against it.
+	countdown countdownState
+	ringOwned atomic.Bool
+
 	// audioLevel holds the live speaker RMS as float64 bits — written by
 	// the speaker's ALSA pump via SetAudioLevel, read by the meter anim.
 	audioLevel atomic.Uint64
@@ -109,6 +115,7 @@ func NewServer(buttonController buttons.Controller, microphone mic.Microphone, s
 	server.volume.onDisplayExpire = func() {
 		server.paintBaseLEDs()
 	}
+	server.wireRingHooks()
 
 	// Restore persisted mute state before the persist hook is wired, so the
 	// restore itself doesn't rewrite the file. Mute is device-sovereign —
@@ -508,10 +515,25 @@ func suppressPaint(volumeActive, muted, linkDown bool) bool {
 	return muted && !linkDown
 }
 
-// paintBaseLEDs paints the ring from the stored controller state.
+// wireRingHooks lets the mute ring and the volume arc's hand-back show a
+// running timer countdown (countdown.go).
+func (s *Server) wireRingHooks() {
+	s.mute.frame = s.mutedFrame
+	s.mute.idle = s.idleFrame
+	s.volume.mutedFrame = s.mutedFrame
+}
+
+// paintBaseLEDs paints the ring from the stored controller state, or the
+// timer countdown when no turn animation holds the ring.
 func (s *Server) paintBaseLEDs() {
 	lc := s.gatedLED()
 	if lc == nil {
+		return
+	}
+	if frame := s.idleFrame(); frame != nil {
+		if err := lc.SetLEDs(frame...); err != nil {
+			log.Printf("SetLEDs error: %v", err)
+		}
 		return
 	}
 	s.baseLEDsMu.Lock()
