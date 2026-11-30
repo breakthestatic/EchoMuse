@@ -116,10 +116,10 @@ func countdownFrame(remaining, total time.Duration, n, start, shimmer int, color
 
 // withMuteMarkers marks the mute on a countdown frame as Voice PE does: red
 // at 3 and 9 o'clock, the LED either side of each dark. On a ring whose LEDs
-// sit between the hours (the Dot 3) no LED is at 3 or 9, and the nearest one
-// reads as 3:30 and 9:30; there the mark is the PAIR of LEDs straddling the
-// hour, centred on it, and nothing is darkened, which would leave only four
-// LEDs of countdown.
+// sat between the hours no LED would be at 3 or 9, and the nearest would read
+// as 3:30 and 9:30; there the mark is the PAIR of LEDs straddling the hour,
+// centred on it, and nothing is darkened, which would leave only four LEDs of
+// countdown. Every board today has its LEDs on the hours.
 func withMuteMarkers(frame []led.Led, led0 float64) []led.Led {
 	n := len(frame)
 	if n == 0 {

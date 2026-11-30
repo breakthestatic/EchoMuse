@@ -10,9 +10,10 @@ import (
 	"github.com/wilbowes/EchoMuse/pkg/led"
 )
 
-// The boards' ring layouts (pkg/board): LED 0 at 240 degrees on biscuit and
-// radar, on the hours; at 195 on the Dot 3, between them. mute is the red
-// LEDs for 3 and for 9 o'clock; dark, whether their neighbours go dark.
+// Ring layouts: LED 0 at 240 degrees on biscuit and radar and at 210 on the
+// Dot 3 (pkg/board), LEDs on the hours; and a ring whose LEDs straddle the
+// hours (LED 0 at 195), which no board has today. mute is the red LEDs for 3
+// and for 9 o'clock; dark, whether their neighbours go dark.
 var countdownBoards = []struct {
 	name  string
 	led0  float64
@@ -22,7 +23,8 @@ var countdownBoards = []struct {
 	left  int // countdown LEDs a full ring keeps beside the marks
 }{
 	{"biscuit/radar", 240, 4, [2][]int{{7}, {1}}, true, 6},
-	{"donut", 195, 6, [2][]int{{8, 9}, {2, 3}}, false, 8},
+	{"donut", 210, 5, [2][]int{{8}, {2}}, true, 6},
+	{"straddling", 195, 6, [2][]int{{8, 9}, {2, 3}}, false, 8},
 }
 
 var amber = [][3]uint8{{200, 100, 0}}
@@ -43,7 +45,7 @@ func ledAngle(i int, led0 float64) float64 {
 }
 
 func TestRingIndexForMatchesTheTwelveLEDRing(t *testing.T) {
-	for _, led0 := range []float64{0, 195, 240} {
+	for _, led0 := range []float64{0, 195, 210, 240} {
 		for a := 0.0; a < 360; a += 7.5 {
 			if got, want := ringIndexFor(a, led0, 12), ringLEDFor(a, led0); got != want {
 				t.Fatalf("ringIndexFor(%v, %v, 12) = %d, ringLEDFor = %d", a, led0, got, want)

@@ -404,9 +404,12 @@ var donutHardware = &Hardware{
 	// driver delivers the mute button.
 	Keys:    []Input{{Name: "gpio-keys"}, {Name: "gpio-privacy"}},
 	LEDRing: I2C{Driver: "is31fl3236"},
-	// LED 0 is the first clockwise past 6 o'clock: the LEDs straddle each
-	// hour rather than sitting on it (lit one by one on 41C8, 2026-10-25).
-	RingLED0: 195,
+	// LED 0 is the first clockwise past 6 o'clock, at 7, and the LEDs sit on
+	// the hours, each beside a microphone (DS01/DS04/DS07/DS10 at MK3/MK4/
+	// MK1/MK2 on PCB 30-004047 REV 01). It was 195, LEDs straddling the hours
+	// (41C8, 2026-10-25); on G090…H2Q that put every LED 15 degrees clockwise
+	// of where the ring drew it (timer countdown and mute marks, 2026-11-30).
+	RingLED0: 210,
 	// The mute LED is the privacy driver's (gpio 494), lit without us, and
 	// gpio444 here is SoC pin 57 in its audio function: exporting it kills
 	// the amplifier until reboot (@shortgame11's port). So none is stated.

@@ -658,8 +658,15 @@ above the rest). Its TDM is 4ch S32_LE at 16kHz on two tlv320aic3101, and:
   fitted.
 
 - **`RingLED0`** is the angle of the ring's LED 0 in the microphones' frame:
-  240 on biscuit, 195 on the donut, whose LEDs straddle the hours, LED 0 the
-  first clockwise past 6 o'clock (`ringLEDFor`).
+  240 on biscuit, 210 on the donut, LED 0 the first clockwise past 6 o'clock
+  (`ringLEDFor`). The donut's was 195, LEDs straddling the hours (41C8,
+  2026-10-25). 2026-11-30, G090…H2Q: the timer countdown and its mute marks
+  drew every LED 15 degrees clockwise of where the code put it (single marks
+  for 3 and 9 read as 4 and 10; a half ring ran 1 to 6 o'clock), and the PCB
+  (30-004047 REV 01) has the 12 LEDs on the hours, DS01/DS04/DS07/DS10 beside
+  MK3/MK4/MK1/MK2, so on the microphones' hours. Moved to 210, which also moves
+  the donut's direction ring 15 degrees. If a 41C8-era unit really differs,
+  the board needs two layouts, not a compromise angle.
 
 - The idme `miccal.0-3` values are not applied: read as Q30 they are within
   0.3dB of each other, and stock's config names a Q14 default, so the format
