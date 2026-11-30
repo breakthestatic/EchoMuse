@@ -299,7 +299,7 @@ DEFAULT_DEVICE_CONFIG = {
     "limiterRelease":   150,
     # LED ring scene (controller-side rendering — see em_scenes.py).
     # ledListenColor/ledThinkColor only apply when ledScene is "custom".
-    # ledTimerColor is a running timer's countdown; "" takes the scene's.
+    # ledTimerColor: the timer countdown's; "" is the scene's, never stored.
     "ledScene":         "standard",
     "ledListenColor":   "#00b400",
     "ledThinkColor":    "#00c800",
@@ -494,7 +494,7 @@ MIGRATIONS: list[str] = [
     f"""
     ALTER TABLE devices ADD COLUMN use_global_config INTEGER NOT NULL DEFAULT 1;
 
-    INSERT OR IGNORE INTO system_config VALUES ('global_device_config', '{json.dumps(DEFAULT_DEVICE_CONFIG)}');
+    INSERT OR IGNORE INTO system_config VALUES ('global_device_config', '{json.dumps(em_config_sections.stored_form(DEFAULT_DEVICE_CONFIG))}');
 
     UPDATE system_config SET value = '3' WHERE key = 'schema_version';
     """,
@@ -1706,7 +1706,7 @@ def register_new_device(device_id: str, ip: str, version: Optional[str]) -> None
                 version,
                 now,
                 now,
-                json.dumps(DEFAULT_DEVICE_CONFIG),
+                json.dumps(em_config_sections.stored_form(DEFAULT_DEVICE_CONFIG)),
             ),
         )
     log.info(f"[db] New device registered (pending): {device_id}")
@@ -1846,7 +1846,7 @@ def ensure_device_token(device_id: str) -> str:
             VALUES (?, NULL, 0, NULL, NULL, NULL, NULL, ?)
             ON CONFLICT(device_id) DO NOTHING
             """,
-            (device_id, json.dumps(DEFAULT_DEVICE_CONFIG)),
+            (device_id, json.dumps(em_config_sections.stored_form(DEFAULT_DEVICE_CONFIG))),
         )
         conn.execute(
             "UPDATE devices SET token = ?, token_confirmed_at = NULL WHERE device_id = ?",
@@ -2181,7 +2181,7 @@ def set_global_device_config(config: dict) -> None:
     with _tx() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO system_config (key, value) VALUES ('global_device_config', ?)",
-            (json.dumps(config),),
+            (json.dumps(em_config_sections.stored_form(config)),),
         )
 
 

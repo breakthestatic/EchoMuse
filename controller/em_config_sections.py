@@ -137,6 +137,20 @@ def normalise(section_ids) -> list[str]:
     return [sid for sid in SECTION_IDS if sid in given]
 
 
+# Settings whose default means "not set", stored only once someone sets one:
+# a fleet that never used the setting carries nothing for it in the database,
+# and the reads underlay DEFAULT_DEVICE_CONFIG, so leaving it out reads the
+# same. Fleet writes and new Echoes drop them (em_db). A device's own write
+# keeps one: there it overrides a fleet that may have set a colour.
+UNSET_DEFAULTS = {"ledTimerColor": ""}
+
+
+def stored_form(config: dict) -> dict:
+    """`config` without the UNSET_DEFAULTS keys still at their default."""
+    return {k: v for k, v in config.items()
+            if not (k in UNSET_DEFAULTS and v == UNSET_DEFAULTS[k])}
+
+
 def merge(global_cfg: dict, device_cfg: dict, section_ids) -> dict:
     """
     Effective config: fleet, with the device's values layered over it for the

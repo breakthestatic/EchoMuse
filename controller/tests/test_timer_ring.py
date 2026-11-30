@@ -347,3 +347,63 @@ def test_led_timer_is_announced_and_gated():
     jsx = (ROOT / "controller" / "static" / "dashboard.jsx").read_text()
     assert "!ledTimerCapable" in jsx, "the control must be disabled with the reason on old firmware"
     assert "ledTimerCapable={!device.connected || !!device.ledTimerCapable}" in jsx
+
+
+# ── Stored only once set ────────────────────────────────────────────────────
+# A controller that never had its timer colour set leaves nothing for it in
+# the database, so moving back to a release without the setting leaves no
+# trace. Reads still see "" through DEFAULT_DEVICE_CONFIG.
+
+def _raw_device(device_id):
+    import em_db
+    import json
+    row = em_db._q1("SELECT config FROM devices WHERE device_id = ?", (device_id,))
+    return json.loads(row["config"])
+
+
+def test_a_fresh_database_and_a_new_echo_store_no_timer_colour(tmp_path):
+    import em_db
+    em_db.init(str(tmp_path / "t.db"))
+    assert "ledTimerColor" not in em_db.get_global_device_config_raw()
+    assert em_db.get_global_device_config()["ledTimerColor"] == ""
+    em_db.register_new_device("dev1", "10.0.0.9", "vtest")
+    assert "ledTimerColor" not in _raw_device("dev1")
+    assert em_db.get_effective_device_config("dev1")["ledTimerColor"] == ""
+
+
+def test_a_fleet_save_stores_the_colour_only_when_set(tmp_path):
+    import em_db
+    em_db.init(str(tmp_path / "t.db"))
+    # The dashboard saves the whole config it read, defaults included.
+    em_db.set_global_device_config(em_db.get_global_device_config())
+    assert "ledTimerColor" not in em_db.get_global_device_config_raw()
+    cfg = em_db.get_global_device_config()
+    em_db.set_global_device_config({**cfg, "ledTimerColor": "#abcdef"})
+    assert em_db.get_global_device_config_raw()["ledTimerColor"] == "#abcdef"
+    # Back to the scene's colour removes it again.
+    em_db.set_global_device_config({**cfg, "ledTimerColor": ""})
+    assert "ledTimerColor" not in em_db.get_global_device_config_raw()
+    assert em_db.get_global_device_config()["ledTimerColor"] == ""
+
+
+def test_an_echo_overriding_the_ring_keeps_its_scene_colour(tmp_path):
+    # A device's own "" is an override of a fleet that picked a colour, so it
+    # is kept: dropping it would hand the Echo the fleet's colour.
+    import em_db
+    em_db.init(str(tmp_path / "t.db"))
+    em_db.set_global_device_config({**em_db.get_global_device_config(), "ledTimerColor": "#abcdef"})
+    em_db.register_new_device("dev1", "10.0.0.9", "vtest")
+    em_db.set_device_config_sections("dev1", ["ring"])
+    em_db.set_device_config("dev1", {"ledScene": "airy", "ledTimerColor": ""})
+    assert em_db.get_effective_device_config("dev1")["ledTimerColor"] == ""
+    assert em_db.get_effective_device_config("dev2-unknown")["ledTimerColor"] == "#abcdef"
+
+
+def test_stored_form_only_drops_unset_defaults():
+    import em_config_sections as cs
+    cfg = {"ledTimerColor": "", "ledScene": "", "micGainDb": 0}
+    assert cs.stored_form(cfg) == {"ledScene": "", "micGainDb": 0}
+    assert cs.stored_form({"ledTimerColor": "#010203"}) == {"ledTimerColor": "#010203"}
+    import em_db
+    for key, default in cs.UNSET_DEFAULTS.items():
+        assert em_db.DEFAULT_DEVICE_CONFIG[key] == default
