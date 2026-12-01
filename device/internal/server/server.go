@@ -64,6 +64,16 @@ type Server struct {
 	identify   identifyState
 	identifyMu sync.Mutex
 
+	// countdown is a running timer's countdown, below every turn animation
+	// and above idle (countdown.go). ringOwned is true while a turn
+	// animation or a lit controller frame holds the ring against it.
+	countdown countdownState
+	ringOwned atomic.Bool
+	// ownMu orders a change of ringOwned against the countdown's check and
+	// paint, so a tick that decided to paint cannot land after a turn took
+	// the ring (setRingOwned, paintCountdown).
+	ownMu sync.Mutex
+
 	// audioLevel holds the live speaker RMS as float64 bits — written by
 	// the speaker's ALSA pump via SetAudioLevel, read by the meter anim.
 	audioLevel atomic.Uint64
@@ -365,8 +375,9 @@ func (s *Server) LEDModeDirection() { s.SetLEDMode(ledModeDirection) }
 // SetDirectionLEDs overlays a direction marker onto the current LED ring state.
 // ringLEDFor is the LED nearest angleDeg on a 12-LED ring whose LED 0 sits at
 // led0 degrees, both clockwise from 12 o'clock. Biscuit's LEDs sit on the
-// hours (240); the Dot 3's straddle them (195), so a microphone on the hour
-// lands halfway and takes the LED clockwise of it, its neighbour lit beside.
+// hours on radar (240) and the Dot 3 (210). The Dot 2's straddle them (225),
+// so a microphone on the hour lands halfway and takes the LED clockwise of
+// it, its neighbour lit beside.
 func ringLEDFor(angleDeg, led0 float64) int {
 	i := int(math.Floor((angleDeg-led0)/30+0.5)) % 12
 	if i < 0 {
@@ -508,10 +519,17 @@ func suppressPaint(volumeActive, muted, linkDown bool) bool {
 	return muted && !linkDown
 }
 
-// paintBaseLEDs paints the ring from the stored controller state.
+// paintBaseLEDs paints the ring from the stored controller state, or the
+// timer countdown when no turn animation holds the ring.
 func (s *Server) paintBaseLEDs() {
 	lc := s.gatedLED()
 	if lc == nil {
+		return
+	}
+	if frame := s.idleFrame(); frame != nil {
+		if err := lc.SetLEDs(frame...); err != nil {
+			log.Printf("SetLEDs error: %v", err)
+		}
 		return
 	}
 	s.baseLEDsMu.Lock()

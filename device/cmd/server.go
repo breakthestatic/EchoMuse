@@ -230,8 +230,7 @@ func main() {
 			// A raw frame from the controller supersedes any running
 			// device-local animation — stop it so its next tick can't
 			// paint over this frame.
-			s.StopAnim()
-			s.SetLEDs(leds, listening)
+			s.SetControllerFrame(leds, listening)
 		},
 		func(lockMic bool) {
 			if s.IsMuted() {
@@ -598,6 +597,7 @@ func main() {
 			controlClient.SendVolumeState(s.VolumeLevel())
 		}
 		s.StopAnim() // fresh controller session owns the ring from here
+		s.ReleaseRing()
 		if muted {
 			// Orange pulse overwrote the red ring — restore it.
 			s.RestoreMuteRing()
@@ -665,6 +665,9 @@ func main() {
 	// Identify (#860): the dashboard asks which Echo this is, and the device
 	// takes the whole ring for its own fixed time.
 	controlClient.OnIdentify(s.Identify)
+
+	// A running timer's countdown on the ring (led_timer).
+	controlClient.OnLEDTimer(s.SetCountdown)
 
 	controlClient.OnSendspinToken(sendspinToken)
 

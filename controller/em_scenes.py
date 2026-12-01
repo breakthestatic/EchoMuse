@@ -295,6 +295,25 @@ def resolve(config: dict) -> dict:
     }
 
 
+def timer_colors(config: dict) -> list:
+    """
+    The palette of a running timer's countdown (em_timer_ring): the scene's
+    listening colour, as Voice PE draws its countdown in its ring colour. The
+    arc and its moving pulse are what tell it from the listening ring.
+    Pride's is its rainbow, one colour per LED, so the arc shrinks through
+    it; custom's is ledListenColor. Unknown scenes fall back to standard, as
+    resolve() does.
+    """
+    config = config or {}
+    name = config.get("ledScene", "standard")
+    if name == "custom":
+        return [list(_hex_to_rgb(config.get("ledListenColor"), (0, 180, 0)))]
+    palette = _PRESETS.get(name, _PRESETS["standard"])["listening"]
+    if len(set(palette)) == 1:
+        return [list(palette[0])]
+    return [list(c) for c in palette]
+
+
 def announcement_ring(*, capable: bool, turn_running: bool, alarm_ringing: bool) -> bool:
     """
     Whether an announcement shows the playback meter while it plays (#779).

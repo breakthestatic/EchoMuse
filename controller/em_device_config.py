@@ -17,6 +17,7 @@ import em_oww_sync
 import em_scenes
 import em_shadow
 import em_tasks
+import em_timer_ring
 
 log = logging.getLogger("echomuse.api")
 
@@ -125,6 +126,7 @@ async def apply_live_config(device_id: str, live, effective: dict) -> None:
     if "bassGuardDb" in effective:
         live.bass_guard_db = float(effective["bassGuardDb"])
     live.led_scene = em_scenes.resolve(effective)
+    live.led_scene["timer_colors"] = em_scenes.timer_colors(effective)
     # #263: keep the device's cached listening animation in step when the
     # scene changes live, same push as at registration. Without it the ring
     # lit locally in the OLD scene's colours until the next reconnect.
@@ -135,6 +137,8 @@ async def apply_live_config(device_id: str, live, effective: dict) -> None:
                  "listeningAnim": live.led_scene["listening_anim"]})
         except Exception:
             pass  # device offline — next connect re-sends it
+    # A running countdown in the new scene's colours.
+    await em_timer_ring.refresh(live)
 
 
 # The console password record never leaves the controller. Hashing before
