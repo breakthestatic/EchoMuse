@@ -329,8 +329,13 @@ var biscuitHardware = &Hardware{
 		{Name: "mtk-kpd", Fallback: "/dev/input/event1"}, // action, mute
 		{Name: "keys", Fallback: "/dev/input/event2"},    // volume
 	},
-	LEDRing:     I2C{Driver: "is31fl3236", Fallback: "/sys/devices/soc/11007000.i2c/i2c-0/0-003f"},
-	RingLED0:    240,
+	LEDRing: I2C{Driver: "is31fl3236", Fallback: "/sys/devices/soc/11007000.i2c/i2c-0/0-003f"},
+	// One LED either side of each edge microphone (SETUP.md; PCB 30-002149
+	// REV 01), so between the
+	// hours, LED 0 just clockwise of MK5 at 210. It was 240, which put the
+	// LEDs on the hours: every LED was drawn 15 degrees clockwise of where it
+	// sits (timer countdown and mute marks on a Dot 2, 2026-11-30).
+	RingLED0:    225,
 	MuteLEDGPIO: "444",
 	Capture:     PCM{Name: "TLV320AIC3101 Capture", Fallback: &PCMAddr{0, 24}},
 	Playback:    PCM{Name: "TLV320AIC3204 Playback", Fallback: &PCMAddr{0, 23}},
@@ -361,8 +366,10 @@ var biscuitHardware = &Hardware{
 // differs is the speaker. No number fallbacks: radar has no builds from
 // before boards were told apart.
 var radarHardware = &Hardware{
-	Keys:       []Input{{Name: "mtk-kpd"}, {Name: "keys"}},
-	LEDRing:    I2C{Driver: "is31fl3236"},
+	Keys:    []Input{{Name: "mtk-kpd"}, {Name: "keys"}},
+	LEDRing: I2C{Driver: "is31fl3236"},
+	// Biscuit's old value, never measured on an Echo 2nd gen; the Dot 2's is
+	// now 225. Check a radar's ring before moving it.
 	RingLED0:   240,
 	Capture:    PCM{Name: "TLV320AIC3101 Capture"},
 	Playback:   PCM{Name: "TLV320AIC3204 Playback"},

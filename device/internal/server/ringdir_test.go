@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// The old mapping, kept here to hold biscuit to it: round to the nearest 30
-// degrees, then count from LED 0 at 240.
+// The old mapping, kept here to hold a ring with LED 0 at 240 (radar, and
+// biscuit until 2026-11-30) to it: round to the nearest 30 degrees, then
+// count from LED 0 at 240.
 func oldBiscuitLED(angleDeg float64) int {
 	norm := int(math.Round(angleDeg/30)) * 30
 	return ((norm - 240 + 360) % 360) / 30 % 12

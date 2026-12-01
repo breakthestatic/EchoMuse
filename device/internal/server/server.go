@@ -376,9 +376,9 @@ func (s *Server) LEDModeDirection() { s.SetLEDMode(ledModeDirection) }
 // SetDirectionLEDs overlays a direction marker onto the current LED ring state.
 // ringLEDFor is the LED nearest angleDeg on a 12-LED ring whose LED 0 sits at
 // led0 degrees, both clockwise from 12 o'clock. Biscuit's LEDs sit on the
-// hours (240), and so do the Dot 3's (210). On a ring whose LEDs straddled
-// the hours, a microphone on the hour would land halfway and take the LED
-// clockwise of it, its neighbour lit beside.
+// hours on radar (240) and the Dot 3 (210). The Dot 2's straddle them (225),
+// so a microphone on the hour lands halfway and takes the LED clockwise of
+// it, its neighbour lit beside.
 func ringLEDFor(angleDeg, led0 float64) int {
 	i := int(math.Floor((angleDeg-led0)/30+0.5)) % 12
 	if i < 0 {
