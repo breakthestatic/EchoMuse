@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -32,7 +33,10 @@ var amber = [][3]uint8{{200, 100, 0}}
 func lit(l led.Led) bool { return l.R != 0 || l.G != 0 || l.B != 0 }
 
 // isAmber is a full-brightness countdown LED, or the shimmer's 90% dip.
-func isAmber(l led.Led) bool { return l.R >= 180 && l.R <= 200 && l.B == 0 }
+func isAmber(l led.Led) bool { return l.R >= dipped(200) && l.R <= 200 && l.B == 0 }
+
+// dipped is a full-brightness channel at the shimmer's dip, after the gamma.
+func dipped(c float64) uint8 { return uint8(math.Round(c * math.Pow(countdownDip, countdownGamma))) }
 
 // The physical angle of each LED, so the tests say where on the dial a
 // countdown starts rather than restating the index arithmetic.
@@ -95,7 +99,7 @@ func TestCountdownFrameIsTheFractionLeft(t *testing.T) {
 				}
 				// Position 11 is the last lit LED when full, so it is
 				// never dipped.
-				want := uint8(200*w + 0.5)
+				want := uint8(math.Round(200 * math.Pow(w, countdownGamma)))
 				if f[p].R != want {
 					t.Errorf("%s %s: position %d (LED %d) R=%d, want %d", b.name, c.label, pos, p, f[p].R, want)
 				}
@@ -104,8 +108,18 @@ func TestCountdownFrameIsTheFractionLeft(t *testing.T) {
 	}
 }
 
-// The shimmer dips one LED by 10%, never the last lit one, and steps
-// counterclockwise.
+// The shimmer dips one LED by 10% before Voice PE's gamma (about a quarter of
+// its duty), never the last lit one, and steps counterclockwise.
+func TestCountdownShimmerMatchesVoicePE(t *testing.T) {
+	// ESPHome's default gamma_correct, and the dip Voice PE's LEDs show.
+	if countdownGamma != 2.8 || countdownDip != 0.9 {
+		t.Fatalf("gamma %v, dip %v: want Voice PE's 2.8 and 0.9", countdownGamma, countdownDip)
+	}
+	if d := dipped(200); d < 145 || d > 152 {
+		t.Fatalf("the dip leaves %d of 200, want about 74%%", d)
+	}
+}
+
 func TestCountdownShimmer(t *testing.T) {
 	total, left := 12*time.Minute, 6*time.Minute // positions 0..5 lit
 	for _, b := range countdownBoards {
@@ -114,7 +128,7 @@ func TestCountdownShimmer(t *testing.T) {
 			p := (b.start + pos) % 12
 			want := uint8(200)
 			if pos == 2 {
-				want = 180
+				want = dipped(200)
 			}
 			if f[p].R != want {
 				t.Errorf("%s: position %d R=%d, want %d", b.name, pos, f[p].R, want)
@@ -126,7 +140,7 @@ func TestCountdownShimmer(t *testing.T) {
 		}
 		// Out-of-range and negative steps wrap rather than vanish.
 		a := countdownFrame(left, total, 12, b.start, -10, [][3]uint8{{200, 200, 200}})
-		if p := (b.start + 2) % 12; a[p].R != 180 {
+		if p := (b.start + 2) % 12; a[p].R != dipped(200) {
 			t.Errorf("%s: shimmer -10 should dip position 2, R=%d", b.name, a[p].R)
 		}
 	}
@@ -301,7 +315,7 @@ func TestTurnAnimationsHoldTheRingAgainstTheCountdown(t *testing.T) {
 	time.Sleep(3 * countdownTick)
 	for _, f := range ring.allFrames()[n-1:] {
 		for _, l := range f {
-			if l.R == 200 {
+			if isAmber(l) {
 				t.Fatalf("the countdown painted over the listening ring: %v", f)
 			}
 		}

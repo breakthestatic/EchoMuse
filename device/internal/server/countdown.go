@@ -21,7 +21,8 @@ import (
 //     toward 12 o'clock smoothly as the time runs out.
 //   - A 10% brightness dip steps one LED counterclockwise every 100ms, never
 //     on the last lit LED: the arc shimmers, so a long timer still reads as
-//     running.
+//     running. Both it and the fade go through ESPHome's gamma, as on Voice
+//     PE (countdownGamma).
 //   - It sits below every turn animation (listening, thinking, a reply, the
 //     ringing alarm) and above idle. It shows while muted, with the mute
 //     marked by red at 3 and 9 o'clock (withMuteMarkers). The
@@ -40,6 +41,16 @@ const countdownMax = 24 * time.Hour
 
 // countdownDip is the shimmer: the stepping LED at 90% (Voice PE's 0.9f).
 const countdownDip = 0.9
+
+// countdownGamma is how Voice PE's 0.9 reaches its LEDs. ESPHome gamma-
+// corrects every addressable light (gamma_correct, default 2.8), so its 90%
+// is a duty cycle of 0.9^2.8, about 74%: a dip of a quarter, which the eye
+// sees as a pulse running through the arc. The is31fl3236 here takes the
+// value as a linear duty, where a 10% dip barely shows (G090…H2Q,
+// 2026-11-30). The fade of the last LED goes through the same curve, as on
+// Voice PE. Applied to the modulation only: the colour itself is the
+// scene's, as everywhere else on the ring.
+const countdownGamma = 2.8
 
 // muteRed is the mute ring's colour, and so the countdown's mute markers'.
 var muteRed = led.Led{R: 180, G: 0, B: 0}
@@ -99,6 +110,7 @@ func countdownFrame(remaining, total time.Duration, n, start, shimmer int, color
 		if i == shimmer && i != lastOn {
 			b *= countdownDip
 		}
+		b = math.Pow(b, countdownGamma)
 		c := colors[0]
 		if len(colors) > 1 {
 			c = colors[i%len(colors)]
