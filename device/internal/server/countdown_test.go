@@ -30,13 +30,20 @@ var countdownBoards = []struct {
 
 var amber = [][3]uint8{{200, 100, 0}}
 
+// noWave turns the pulse off for a test about the arc itself.
+func noWave(t *testing.T) {
+	saved := countdownWave
+	countdownWave = [2]float64{1, 1}
+	t.Cleanup(func() { countdownWave = saved })
+}
+
 func lit(l led.Led) bool { return l.R != 0 || l.G != 0 || l.B != 0 }
 
 // isAmber is a full-brightness countdown LED, or the shimmer's 90% dip.
 func isAmber(l led.Led) bool { return l.R >= dipped(200) && l.R <= 200 && l.B == 0 }
 
 // dipped is a full-brightness channel at the shimmer's dip, after the gamma.
-func dipped(c float64) uint8 { return uint8(math.Round(c * countdownDipDuty)) }
+func dipped(c float64) uint8 { return uint8(math.Round(c * countdownWave[0])) }
 
 // The physical angle of each LED, so the tests say where on the dial a
 // countdown starts rather than restating the index arithmetic.
@@ -75,6 +82,7 @@ func TestCountdownStartsAtTwelveOClock(t *testing.T) {
 // Voice PE's Timer Tick: N × left / total LEDs lit from the start, clockwise,
 // the last one dimmed by its fraction.
 func TestCountdownFrameIsTheFractionLeft(t *testing.T) {
+	noWave(t)
 	total := 12 * time.Minute
 	cases := []struct {
 		left  time.Duration
@@ -89,8 +97,6 @@ func TestCountdownFrameIsTheFractionLeft(t *testing.T) {
 	}
 	for _, b := range countdownBoards {
 		for _, c := range cases {
-			// Shimmer parked on the last position so it dips nothing lit
-			// except in the full case, checked separately below.
 			f := countdownFrame(c.left, total, 12, b.start, 11, [][3]uint8{{200, 0, 0}})
 			for pos, w := range c.want {
 				p := (b.start + pos) % 12
@@ -110,42 +116,50 @@ func TestCountdownFrameIsTheFractionLeft(t *testing.T) {
 
 // The shimmer dips one LED to half, never the last lit one, and steps
 // counterclockwise.
-func TestCountdownShimmerMatchesVoicePE(t *testing.T) {
-	// ESPHome's default gamma_correct for the fade; the dip at least as deep
-	// as Voice PE's 0.9^2.8 (about 74% duty), so it never reads fainter.
+func TestCountdownWaveIsVisible(t *testing.T) {
 	if countdownGamma != 2.8 {
 		t.Fatalf("gamma %v, want ESPHome's 2.8", countdownGamma)
 	}
-	if countdownDipDuty > math.Pow(0.9, 2.8) || countdownDipDuty < 0.3 {
-		t.Fatalf("dip duty %v: want no shallower than Voice PE's, and the LED still lit", countdownDipDuty)
+	// Never shallower than Voice PE's 0.9^2.8 (about 74% duty), centre
+	// darkest, still lit.
+	c, side := countdownWave[0], countdownWave[1]
+	if !(c > 0 && c < side && side <= math.Pow(0.9, 2.8)) {
+		t.Fatalf("wave %v: want 0 < centre < side <= Voice PE's dip", countdownWave)
 	}
-	if d := dipped(200); d != 100 {
-		t.Fatalf("the dip leaves %d of 200, want 100", d)
+	for _, d := range []struct{ dist, want int }{{0, 0}, {1, 1}, {-1, 1}, {11, 1}, {2, 2}, {6, 2}} {
+		want := 1.0
+		if d.want < 2 {
+			want = countdownWave[d.want]
+		}
+		if got := waveDuty(d.dist, 12); got != want {
+			t.Errorf("waveDuty(%d) = %v, want %v", d.dist, got, want)
+		}
 	}
 }
 
+// The wave darkens three LEDs around its centre, never the last lit one, and
+// steps counterclockwise.
 func TestCountdownShimmer(t *testing.T) {
 	total, left := 12*time.Minute, 6*time.Minute // positions 0..5 lit
+	white := [][3]uint8{{200, 200, 200}}
 	for _, b := range countdownBoards {
-		f := countdownFrame(left, total, 12, b.start, 2, [][3]uint8{{200, 200, 200}})
-		for pos := 0; pos < 6; pos++ {
-			p := (b.start + pos) % 12
-			want := uint8(200)
-			if pos == 2 {
-				want = dipped(200)
-			}
-			if f[p].R != want {
+		f := countdownFrame(left, total, 12, b.start, 2, white)
+		for pos, want := range []uint8{200, 100, 30, 100, 200, 200} {
+			if p := (b.start + pos) % 12; f[p].R != want {
 				t.Errorf("%s: position %d R=%d, want %d", b.name, pos, f[p].R, want)
 			}
 		}
-		f = countdownFrame(left, total, 12, b.start, 5, [][3]uint8{{200, 200, 200}})
+		f = countdownFrame(left, total, 12, b.start, 5, white)
 		if p := (b.start + 5) % 12; f[p].R != 200 {
-			t.Errorf("%s: shimmer dipped the last lit LED (R=%d)", b.name, f[p].R)
+			t.Errorf("%s: the wave dimmed the last lit LED (R=%d)", b.name, f[p].R)
 		}
-		// Out-of-range and negative steps wrap rather than vanish.
-		a := countdownFrame(left, total, 12, b.start, -10, [][3]uint8{{200, 200, 200}})
-		if p := (b.start + 2) % 12; a[p].R != dipped(200) {
-			t.Errorf("%s: shimmer -10 should dip position 2, R=%d", b.name, a[p].R)
+		if p := (b.start + 4) % 12; f[p].R != 100 {
+			t.Errorf("%s: the LED beside the centre R=%d, want 100", b.name, f[p].R)
+		}
+		// Wraps: centred on position 11 (dark), it still darkens position 0.
+		f = countdownFrame(left, total, 12, b.start, -1, white)
+		if p := b.start; f[p].R != 100 {
+			t.Errorf("%s: wave at -1 should darken position 0 to 100, R=%d", b.name, f[p].R)
 		}
 	}
 
@@ -159,13 +173,12 @@ func TestCountdownShimmer(t *testing.T) {
 	got := s.countdown.shimmer
 	s.countdown.mu.Unlock()
 	if got != 10 && got != 9 && got != 11 {
-		t.Errorf("after two ticks the shimmer is at %d, want it stepped down from 0 (10)", got)
+		t.Errorf("after two ticks the wave is at %d, want it stepped down from 0 (10)", got)
 	}
 }
 
-// A palette maps by position from the start, so a rainbow stays put while
-// the arc shrinks through it.
 func TestCountdownPaletteByPosition(t *testing.T) {
+	noWave(t)
 	palette := make([][3]uint8, 12)
 	for i := range palette {
 		palette[i] = [3]uint8{uint8(10 * (i + 1)), 0, 0}

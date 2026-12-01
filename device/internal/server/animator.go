@@ -120,9 +120,9 @@ func (s *Server) StartAnim(spec AnimSpec) {
 	// set before the first paint, which the countdown would otherwise take.
 	switch spec.Pattern {
 	case "solid", "spin", "rotate", "pulse", "meter":
-		s.ringOwned.Store(true)
+		s.setRingOwned(true)
 	default:
-		s.ringOwned.Store(false)
+		s.setRingOwned(false)
 	}
 
 	switch spec.Pattern {
@@ -168,7 +168,7 @@ func (s *Server) animExpiry(gen int, ttl time.Duration) {
 		return
 	}
 	log.Printf("led_anim: TTL expired with no replacement — clearing ring")
-	s.ringOwned.Store(false)
+	s.setRingOwned(false)
 	s.SetLEDs(blackFrame(), boolPtr(false))
 }
 
@@ -196,7 +196,7 @@ func (s *Server) runAnim(gen int, spec AnimSpec) {
 		if !deadline.IsZero() && time.Now().After(deadline) {
 			log.Printf("led_anim: TTL expired with no replacement — clearing ring")
 			if s.animCurrent(gen) {
-				s.ringOwned.Store(false)
+				s.setRingOwned(false)
 				s.SetLEDs(blackFrame(), boolPtr(false))
 			}
 			return
@@ -239,7 +239,7 @@ func (s *Server) runPulse(gen int, spec AnimSpec) {
 		if !deadline.IsZero() && time.Now().After(deadline) {
 			log.Printf("led_anim: TTL expired with no replacement — clearing ring")
 			if s.animCurrent(gen) {
-				s.ringOwned.Store(false)
+				s.setRingOwned(false)
 				s.SetLEDs(blackFrame(), boolPtr(false))
 			}
 			return
@@ -275,7 +275,7 @@ func (s *Server) runMeter(gen int, spec AnimSpec) {
 		if !deadline.IsZero() && time.Now().After(deadline) {
 			log.Printf("led_anim: TTL expired with no replacement — clearing ring")
 			if s.animCurrent(gen) {
-				s.ringOwned.Store(false)
+				s.setRingOwned(false)
 				s.SetLEDs(blackFrame(), boolPtr(false))
 			}
 			return

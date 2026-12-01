@@ -69,6 +69,10 @@ type Server struct {
 	// animation or a lit controller frame holds the ring against it.
 	countdown countdownState
 	ringOwned atomic.Bool
+	// ownMu orders a change of ringOwned against the countdown's check and
+	// paint, so a tick that decided to paint cannot land after a turn took
+	// the ring (setRingOwned, paintCountdown).
+	ownMu sync.Mutex
 
 	// audioLevel holds the live speaker RMS as float64 bits — written by
 	// the speaker's ALSA pump via SetAudioLevel, read by the meter anim.

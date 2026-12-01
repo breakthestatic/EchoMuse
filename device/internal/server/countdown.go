@@ -19,10 +19,11 @@ import (
 //     starting at 12 o'clock and running clockwise. The last LED is dimmed by
 //     its leftover fraction, so the arc's end moves back counterclockwise
 //     toward 12 o'clock smoothly as the time runs out.
-//   - A dip steps one LED counterclockwise every 100ms, never on the last lit
-//     LED: a pulse runs through the arc, so a long timer still reads as
-//     running. Deeper than Voice PE's for the Dot 3's light guide
-//     (countdownDipDuty); the fade goes through ESPHome's gamma.
+//   - A dark wave steps one LED counterclockwise every 100ms, never dimming
+//     the last lit LED: a pulse runs through the arc, so a long timer still
+//     reads as running. Wider and deeper than Voice PE's one-LED dip, for the
+//     Dot 3's light guide (countdownWave); the fade goes through ESPHome's
+//     gamma.
 //   - It sits below every turn animation (listening, thinking, a reply, the
 //     ringing alarm) and above idle. It shows while muted, with the mute
 //     marked by red at 3 and 9 o'clock (withMuteMarkers). The
@@ -39,16 +40,30 @@ const countdownTick = 100 * time.Millisecond
 // to hours; a day is beyond any of them and still ends on its own.
 const countdownMax = 24 * time.Hour
 
-// countdownDipDuty is the shimmer: the stepping LED at half its duty.
+// countdownWave is the pulse: a dark wave three LEDs wide that steps one LED
+// counterclockwise every tick, the duty at its centre and either side.
 //
-// Voice PE dips one LED to 0.9 (its "Timer Tick"), and ESPHome's gamma
-// correction (gamma_correct, default 2.8) makes that 0.9^2.8, about 74% duty,
-// at its LEDs. On the Dot 3 that depth was visible but faint (G090…H2Q,
-// 2026-11-30): its light guide spreads each LED into its neighbours (seen in
-// the mute-mark photos), which averages a one-LED dip away. Half reads as the
-// pulse running through the arc that Voice PE shows. Applied as a duty, after
-// the fade's gamma, so the depth is the same wherever the pulse is.
-const countdownDipDuty = 0.5
+// Voice PE dips one LED to 0.9 (its "Timer Tick"), about 74% duty once
+// ESPHome's gamma correction (gamma_correct, default 2.8) has run. On the
+// Dot 3 that, and then a one-LED dip to half, left the moving effect hard to
+// make out (G090…H2Q, 2026-11-30): its light guide spreads each LED into its
+// neighbours, which averages a narrow dip away. A wider, deeper wave survives
+// the spread and reads as Voice PE's pulse running through the arc. Applied
+// as a duty, after the fade's gamma, so the depth is the same wherever it is.
+var countdownWave = [2]float64{0.15, 0.5}
+
+// waveDuty is the wave's duty for a position dist steps from its centre
+// around an n-LED ring.
+func waveDuty(dist, n int) float64 {
+	dist = ((dist % n) + n) % n
+	if n-dist < dist {
+		dist = n - dist
+	}
+	if dist < len(countdownWave) {
+		return countdownWave[dist]
+	}
+	return 1
+}
 
 // countdownGamma is the curve the last LED's fade goes through, ESPHome's
 // default, so the arc's end fades as on Voice PE. The colour itself is the
@@ -110,8 +125,8 @@ func countdownFrame(remaining, total time.Duration, n, start, shimmer int, color
 	shimmer = ((shimmer % n) + n) % n
 	for i := 0; i < n && float64(i) < ratio; i++ {
 		b := math.Pow(math.Min(ratio-float64(i), 1), countdownGamma)
-		if i == shimmer && i != lastOn {
-			b *= countdownDipDuty
+		if i != lastOn {
+			b *= waveDuty(i-shimmer, n)
 		}
 		c := colors[0]
 		if len(colors) > 1 {
@@ -296,6 +311,8 @@ func countdownShows(linkDown, volumeActive, flash, muted, owned bool) bool {
 // paintCountdown paints the current frame if the countdown may show. Its
 // frames are not recorded in baseLEDs: they are a layer of their own.
 func (s *Server) paintCountdown() {
+	s.ownMu.Lock()
+	defer s.ownMu.Unlock()
 	if !countdownShows(s.LinkDown(), s.volume.DisplayActive(), s.flashActive(), s.mute.IsMuted(), s.ringOwned.Load()) {
 		return
 	}
@@ -346,13 +363,21 @@ func (s *Server) idleFrame() []led.Led {
 // anything in it is lit.
 func (s *Server) SetControllerFrame(leds []led.Led, listening *bool) {
 	s.StopAnim()
-	s.ringOwned.Store(anyLit(leds))
+	s.setRingOwned(anyLit(leds))
 	s.SetLEDs(leds, listening)
 }
 
 // ReleaseRing marks the ring free of any turn animation: a new controller
 // session owns it from here, and has painted nothing yet.
-func (s *Server) ReleaseRing() { s.ringOwned.Store(false) }
+func (s *Server) ReleaseRing() { s.setRingOwned(false) }
+
+// setRingOwned records whether a turn holds the ring. It waits for a
+// countdown paint in flight, so none lands on top of the turn's first frame.
+func (s *Server) setRingOwned(owned bool) {
+	s.ownMu.Lock()
+	s.ringOwned.Store(owned)
+	s.ownMu.Unlock()
+}
 
 func anyLit(leds []led.Led) bool {
 	for _, l := range leds {
