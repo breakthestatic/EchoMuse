@@ -19,10 +19,10 @@ import (
 //     starting at 12 o'clock and running clockwise. The last LED is dimmed by
 //     its leftover fraction, so the arc's end moves back counterclockwise
 //     toward 12 o'clock smoothly as the time runs out.
-//   - A 10% brightness dip steps one LED counterclockwise every 100ms, never
-//     on the last lit LED: the arc shimmers, so a long timer still reads as
-//     running. Both it and the fade go through ESPHome's gamma, as on Voice
-//     PE (countdownGamma).
+//   - A dip steps one LED counterclockwise every 100ms, never on the last lit
+//     LED: a pulse runs through the arc, so a long timer still reads as
+//     running. Deeper than Voice PE's for the Dot 3's light guide
+//     (countdownDipDuty); the fade goes through ESPHome's gamma.
 //   - It sits below every turn animation (listening, thinking, a reply, the
 //     ringing alarm) and above idle. It shows while muted, with the mute
 //     marked by red at 3 and 9 o'clock (withMuteMarkers). The
@@ -39,16 +39,19 @@ const countdownTick = 100 * time.Millisecond
 // to hours; a day is beyond any of them and still ends on its own.
 const countdownMax = 24 * time.Hour
 
-// countdownDip is the shimmer: the stepping LED at 90% (Voice PE's 0.9f).
-const countdownDip = 0.9
+// countdownDipDuty is the shimmer: the stepping LED at half its duty.
+//
+// Voice PE dips one LED to 0.9 (its "Timer Tick"), and ESPHome's gamma
+// correction (gamma_correct, default 2.8) makes that 0.9^2.8, about 74% duty,
+// at its LEDs. On the Dot 3 that depth was visible but faint (G090…H2Q,
+// 2026-11-30): its light guide spreads each LED into its neighbours (seen in
+// the mute-mark photos), which averages a one-LED dip away. Half reads as the
+// pulse running through the arc that Voice PE shows. Applied as a duty, after
+// the fade's gamma, so the depth is the same wherever the pulse is.
+const countdownDipDuty = 0.5
 
-// countdownGamma is how Voice PE's 0.9 reaches its LEDs. ESPHome gamma-
-// corrects every addressable light (gamma_correct, default 2.8), so its 90%
-// is a duty cycle of 0.9^2.8, about 74%: a dip of a quarter, which the eye
-// sees as a pulse running through the arc. The is31fl3236 here takes the
-// value as a linear duty, where a 10% dip barely shows (G090…H2Q,
-// 2026-11-30). The fade of the last LED goes through the same curve, as on
-// Voice PE. Applied to the modulation only: the colour itself is the
+// countdownGamma is the curve the last LED's fade goes through, ESPHome's
+// default, so the arc's end fades as on Voice PE. The colour itself is the
 // scene's, as everywhere else on the ring.
 const countdownGamma = 2.8
 
@@ -106,11 +109,10 @@ func countdownFrame(remaining, total time.Duration, n, start, shimmer int, color
 	lastOn := int(math.Ceil(ratio)) - 1
 	shimmer = ((shimmer % n) + n) % n
 	for i := 0; i < n && float64(i) < ratio; i++ {
-		b := math.Min(ratio-float64(i), 1)
+		b := math.Pow(math.Min(ratio-float64(i), 1), countdownGamma)
 		if i == shimmer && i != lastOn {
-			b *= countdownDip
+			b *= countdownDipDuty
 		}
-		b = math.Pow(b, countdownGamma)
 		c := colors[0]
 		if len(colors) > 1 {
 			c = colors[i%len(colors)]

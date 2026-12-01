@@ -36,7 +36,7 @@ func lit(l led.Led) bool { return l.R != 0 || l.G != 0 || l.B != 0 }
 func isAmber(l led.Led) bool { return l.R >= dipped(200) && l.R <= 200 && l.B == 0 }
 
 // dipped is a full-brightness channel at the shimmer's dip, after the gamma.
-func dipped(c float64) uint8 { return uint8(math.Round(c * math.Pow(countdownDip, countdownGamma))) }
+func dipped(c float64) uint8 { return uint8(math.Round(c * countdownDipDuty)) }
 
 // The physical angle of each LED, so the tests say where on the dial a
 // countdown starts rather than restating the index arithmetic.
@@ -108,15 +108,19 @@ func TestCountdownFrameIsTheFractionLeft(t *testing.T) {
 	}
 }
 
-// The shimmer dips one LED by 10% before Voice PE's gamma (about a quarter of
-// its duty), never the last lit one, and steps counterclockwise.
+// The shimmer dips one LED to half, never the last lit one, and steps
+// counterclockwise.
 func TestCountdownShimmerMatchesVoicePE(t *testing.T) {
-	// ESPHome's default gamma_correct, and the dip Voice PE's LEDs show.
-	if countdownGamma != 2.8 || countdownDip != 0.9 {
-		t.Fatalf("gamma %v, dip %v: want Voice PE's 2.8 and 0.9", countdownGamma, countdownDip)
+	// ESPHome's default gamma_correct for the fade; the dip at least as deep
+	// as Voice PE's 0.9^2.8 (about 74% duty), so it never reads fainter.
+	if countdownGamma != 2.8 {
+		t.Fatalf("gamma %v, want ESPHome's 2.8", countdownGamma)
 	}
-	if d := dipped(200); d < 145 || d > 152 {
-		t.Fatalf("the dip leaves %d of 200, want about 74%%", d)
+	if countdownDipDuty > math.Pow(0.9, 2.8) || countdownDipDuty < 0.3 {
+		t.Fatalf("dip duty %v: want no shallower than Voice PE's, and the LED still lit", countdownDipDuty)
+	}
+	if d := dipped(200); d != 100 {
+		t.Fatalf("the dip leaves %d of 200, want 100", d)
 	}
 }
 
