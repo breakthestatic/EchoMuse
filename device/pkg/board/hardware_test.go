@@ -36,6 +36,9 @@ func TestBiscuitResolvesToTheNumbersItAlwaysUsed(t *testing.T) {
 	if l.MuteLEDGPIO != "444" {
 		t.Errorf("mute LED gpio %q", l.MuteLEDGPIO)
 	}
+	if !l.MuteButtonLit {
+		t.Error("biscuit drives its mute button's LED (gpio444): MuteButtonLit false")
+	}
 	wantALS := []LightSensor{
 		{"tsl2540", "als_lux", BusI2C},
 		{"tsl2584tsv", "illuminance0_input", BusIIO},
@@ -81,6 +84,9 @@ func TestRadarResolvesByNameOnly(t *testing.T) {
 	if l.MuteLEDGPIO != "" {
 		t.Errorf("mute LED gpio %q on a board that never measured one", l.MuteLEDGPIO)
 	}
+	if l.MuteButtonLit {
+		t.Error("radar's mute button light has not been checked: MuteButtonLit true")
+	}
 	if l.Speaker.AmpMute == "" || l.Speaker.Filter == nil {
 		t.Errorf("speaker %+v: radar is silent without its amp mute and filter", l.Speaker)
 	}
@@ -121,6 +127,9 @@ func TestDonutResolvesByNameOnly(t *testing.T) {
 	}
 	if l.MuteLEDGPIO != "" {
 		t.Errorf("mute LED gpio %q on a board whose mute LED is the privacy driver's", l.MuteLEDGPIO)
+	}
+	if !l.MuteButtonLit {
+		t.Error("the Dot 3's privacy driver lights its button: MuteButtonLit false")
 	}
 	// Its driver returns 0 bytes when nothing is queued, so the node is
 	// read through poll.
@@ -341,6 +350,9 @@ func TestNoFallbackMeansNotAvailable(t *testing.T) {
 	}
 	if l.MuteLEDGPIO != "" {
 		t.Errorf("mute LED gpio %q on a board that states none", l.MuteLEDGPIO)
+	}
+	if l.MuteButtonLit {
+		t.Error("MuteButtonLit on a board that states none")
 	}
 	if len(l.LightSensors) != 0 || l.HCI != "" {
 		t.Errorf("light sensors %+v and hci %q on a board that states neither", l.LightSensors, l.HCI)

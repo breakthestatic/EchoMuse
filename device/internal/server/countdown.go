@@ -26,7 +26,8 @@ import (
 //     gamma.
 //   - It sits below every turn animation (listening, thinking, a reply, the
 //     ringing alarm) and above idle. It shows while muted, with the mute
-//     marked by red at 3 and 9 o'clock (withMuteMarkers). The
+//     marked by red at 3 and 9 o'clock (withMuteMarkers) unless the board's
+//     mute button lights itself (board MuteButtonLit), as both Dots' do. The
 //     identify pulse, the volume arc, a flash and the link rings all beat it.
 //
 // The controller picks which timer to show and sends what is left of it; the
@@ -321,7 +322,7 @@ func (s *Server) paintCountdown() {
 		return
 	}
 	if s.mute.IsMuted() {
-		frame = withMuteMarkers(frame, board.CurrentLayout().RingLED0)
+		frame = mutedCountdown(frame)
 	}
 	lc := s.gatedLED()
 	if lc == nil {
@@ -336,10 +337,23 @@ func (s *Server) paintCountdown() {
 // marked on it when a timer is running, else the red ring.
 func (s *Server) mutedFrame() []led.Led {
 	if frame := s.countdownNow(); frame != nil {
-		return withMuteMarkers(frame, board.CurrentLayout().RingLED0)
+		return mutedCountdown(frame)
 	}
 	return redRing()
 }
+
+// mutedCountdown is the countdown as it shows while muted: whole where the
+// mute button lights itself, else with Voice PE's red marks.
+func mutedCountdown(frame []led.Led) []led.Led {
+	if muteButtonLit() {
+		return frame
+	}
+	return withMuteMarkers(frame, board.CurrentLayout().RingLED0)
+}
+
+// muteButtonLit is the board's MuteButtonLit; a variable so tests can take
+// either side.
+var muteButtonLit = func() bool { return board.CurrentLayout().MuteButtonLit }
 
 func redRing() []led.Led {
 	leds := make([]led.Led, numLEDs)

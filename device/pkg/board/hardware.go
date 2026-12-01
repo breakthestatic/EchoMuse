@@ -35,6 +35,13 @@ type Hardware struct {
 	// different SoC pin on a board with another gpiochip base, so this is
 	// never assumed for a board that has not stated it.
 	MuteLEDGPIO string
+	// MuteButtonLit is true when the mute button's own LED shows mute on this
+	// board, lit by us (MuteLEDGPIO) or by the hardware. The ring then need
+	// not say it too where it has something else to show: a running timer's
+	// countdown is shown whole while muted, without Voice PE's red marks,
+	// which exist because Voice PE's button has no light. With no timer the
+	// red ring shows either way. False where nobody has checked.
+	MuteButtonLit bool
 	// Capture is the mic array's PCM and Playback the speaker's, by the id
 	// /proc/asound/pcm lists. A Capture with no name is a board whose mics
 	// the firmware cannot read yet: it runs without them, button-only.
@@ -335,14 +342,15 @@ var biscuitHardware = &Hardware{
 	// hours, LED 0 just clockwise of MK5 at 210. It was 240, which put the
 	// LEDs on the hours: every LED was drawn 15 degrees clockwise of where it
 	// sits (timer countdown and mute marks on a Dot 2, 2026-11-30).
-	RingLED0:    225,
-	MuteLEDGPIO: "444",
-	Capture:     PCM{Name: "TLV320AIC3101 Capture", Fallback: &PCMAddr{0, 24}},
-	Playback:    PCM{Name: "TLV320AIC3204 Playback", Fallback: &PCMAddr{0, 23}},
-	Mics:        biscuitMics,
-	MicMutes:    tlvMicMutes,
-	Routes:      tlvRoutes,
-	InputGains:  tlvInputGains,
+	RingLED0:      225,
+	MuteLEDGPIO:   "444",
+	MuteButtonLit: true,
+	Capture:       PCM{Name: "TLV320AIC3101 Capture", Fallback: &PCMAddr{0, 24}},
+	Playback:      PCM{Name: "TLV320AIC3204 Playback", Fallback: &PCMAddr{0, 23}},
+	Mics:          biscuitMics,
+	MicMutes:      tlvMicMutes,
+	Routes:        tlvRoutes,
+	InputGains:    tlvInputGains,
 	// Which one is fitted differs by batch (#90). Never the 2584's
 	// calibrated_lux: reading it corrupts kernel memory.
 	LightSensors: []LightSensor{
@@ -417,6 +425,8 @@ var donutHardware = &Hardware{
 	// (41C8, 2026-10-25); on G090…H2Q that put every LED 15 degrees clockwise
 	// of where the ring drew it (timer countdown and mute marks, 2026-11-30).
 	RingLED0: 210,
+	// The privacy driver lights the button's LED itself.
+	MuteButtonLit: true,
 	// The mute LED is the privacy driver's (gpio 494), lit without us, and
 	// gpio444 here is SoC pin 57 in its audio function: exporting it kills
 	// the amplifier until reboot (@shortgame11's port). So none is stated.
@@ -476,9 +486,11 @@ type Layout struct {
 	RingLED0 float64
 	// MuteLEDGPIO is "" when the board has no mute LED GPIO to drive.
 	MuteLEDGPIO string
-	Capture     *PCMAddr // nil when not found
-	Playback    *PCMAddr
-	Mics        MicArray
+	// MuteButtonLit is the board's; see Hardware.
+	MuteButtonLit bool
+	Capture       *PCMAddr // nil when not found
+	Playback      *PCMAddr
+	Mics          MicArray
 	// Loopback is nil when the board has none or it was not found;
 	// LoopbackRate and LoopbackChs are the board's.
 	Loopback                  *PCMAddr
@@ -510,7 +522,7 @@ func Resolve(root string, b *Board) *Layout {
 	if b != nil && b.Hardware != nil {
 		hw = b.Hardware
 	}
-	l := &Layout{Board: b, MuteLEDGPIO: hw.MuteLEDGPIO, LightSensors: hw.LightSensors,
+	l := &Layout{Board: b, MuteLEDGPIO: hw.MuteLEDGPIO, MuteButtonLit: hw.MuteButtonLit, LightSensors: hw.LightSensors,
 		HCI: hw.HCI, HCIPollRead: hw.HCIPollRead,
 		Routes: hw.Routes, InputGains: hw.InputGains, Speaker: hw.Speaker}
 	note := func(part, want, got string, err error) {

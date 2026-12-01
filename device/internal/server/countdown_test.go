@@ -369,7 +369,43 @@ func TestAnimationExpiryHandsBackToTheCountdown(t *testing.T) {
 	}
 }
 
+// buttonLit sets whether this board's mute button lights itself, for one test.
+func buttonLit(t *testing.T, lit bool) {
+	saved := muteButtonLit
+	muteButtonLit = func() bool { return lit }
+	t.Cleanup(func() { muteButtonLit = saved })
+}
+
+// Where the mute button lights itself (both Dots), the muted countdown is
+// shown whole: the button says muted, and the marks would cost 4 to 6 of 12
+// LEDs. With no timer the red ring shows as always.
+func TestMutedCountdownIsWholeWhereTheButtonLights(t *testing.T) {
+	buttonLit(t, true)
+	ring := &recordingRing{}
+	s := testServer(ring)
+	s.mute.muted = true
+	s.SetCountdown(spec(12*time.Minute, 12*time.Minute, amber))
+	defer s.clearCountdown()
+	check := func(what string) {
+		for _, l := range lastFrame(ring) {
+			if isRed(l) || !isAmber(l) {
+				t.Fatalf("%s: LED %d is %+v, want the whole countdown", what, l.ID, l)
+			}
+		}
+	}
+	check("countdown while muted")
+	s.mute.showMuteLEDs()
+	check("showMuteLEDs during a countdown")
+	s.clearCountdown()
+	for _, l := range lastFrame(ring) {
+		if !isRed(l) {
+			t.Fatalf("countdown ended while muted: LED %d is %+v, want the red ring", l.ID, l)
+		}
+	}
+}
+
 func TestMutedCountdownCarriesTheMarkers(t *testing.T) {
+	buttonLit(t, false)
 	ring := &recordingRing{}
 	s := testServer(ring)
 	s.mute.muted = true
